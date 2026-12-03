@@ -201,17 +201,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (!st.call || !st.callGroup || st.talker == 0)
         return;
 
-    /*
-     * One decoder plays one stream: follow the timeslot of the first speech
-     * heard and ignore the others, or two calls on different timeslots would
-     * be interleaved frame by frame. Move on once the followed timeslot has
-     * been quiet for as long as the speaker is held after speech.
-     */
     long long now = getTick();
     if (followTn != 0 && t->time.tn != followTn
         && now - followLast < FOLLOW_HOLD_MS) {
-        statOtherTs++;
-        return;
+        /* Switch immediately when a valid group call with talker arrives on another timeslot */
+        followTn = t->time.tn;
     }
     followTn = t->time.tn;
     followLast = now;
