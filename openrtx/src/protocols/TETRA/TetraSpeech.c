@@ -198,7 +198,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetraStatus st;
     tetra_getStatus(&st);
-    if (st.callEncrypted)
+    if (!st.call || st.callEncrypted || !st.callGroup || st.talker == 0)
         return;
 
     /*
@@ -226,13 +226,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
-        if (sp.bfi[i]) {
-            statBad++;
-            continue;
-        }
         struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
         memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
-        f->bfi = 0;
+        f->bfi = sp.bfi[i];
+        if (sp.bfi[i])
+            statBad++;
         queueCount++;
         statFrames++;
     }
