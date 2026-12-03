@@ -122,13 +122,8 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
 
     // Blocking call: wait until some data is pushed
     pthread_mutex_lock(&data_mutex);
-    while ((numElements == 0) && (reqStop == false) && running) {
+    while (numElements == 0) {
         pthread_cond_wait(&wakeup_cond, &data_mutex);
-    }
-
-    if (reqStop || (running == false)) {
-        pthread_mutex_unlock(&data_mutex);
-        return -ECANCELED;
     }
 
     element = dataBuffer[readPos];
@@ -410,10 +405,7 @@ static bool startThread(const pathId path, void *(*func)(void *))
 
 static void stopThread()
 {
-    pthread_mutex_lock(&data_mutex);
     reqStop = true;
-    pthread_cond_broadcast(&wakeup_cond);
-    pthread_mutex_unlock(&data_mutex);
     pthread_join(codecThread, NULL);
     running = false;
 

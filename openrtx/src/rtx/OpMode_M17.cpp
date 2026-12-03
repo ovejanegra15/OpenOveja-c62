@@ -144,7 +144,6 @@ void OpMode_M17::offState(rtxStatus_t *const status)
 
     if(startRx)
     {
-        startRx = false;
         status->opStatus = RX;
         return;
     }
@@ -350,25 +349,10 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     bool      lastFrame = false;
 
     // Wait until there are 16 bytes of compressed speech, then send them
-    // Wait until there are 16 bytes of compressed speech, or abort on PTT release
-    if(!platform_getPttStatus()) { lastFrame = true; startRx = true; status->opStatus = OFF; }
-    int pop1 = (!lastFrame) ? codec_popFrame(dataFrame.data(), false) : -ECANCELED;
-    if((pop1 == -EAGAIN) && platform_getPttStatus()) { return; }
+    codec_popFrame(dataFrame.data(),     true);
+    codec_popFrame(dataFrame.data() + 8, true);
 
-    int pop2 = 0;
-    if(pop1 == 0)
-    {
-        if(!platform_getPttStatus()) { lastFrame = true; startRx = true; status->opStatus = OFF; } else { pop2 = codec_popFrame(dataFrame.data() + 8, false); }
-        if((pop2 == -EAGAIN) && platform_getPttStatus()) { return; }
-    }
-
-    if(pop1 == 0)
-    {
-        pop2 = codec_popFrame(dataFrame.data() + 8, false);
-        if((pop2 == -EAGAIN) && platform_getPttStatus()) { return; }
-    }
-
-    if((platform_getPttStatus() == false) || ((pop1 < 0) && (pop1 != -EAGAIN)) || ((pop2 < 0) && (pop2 != -EAGAIN)))
+    if(platform_getPttStatus() == false)
     {
         lastFrame = true;
         startRx   = true;
