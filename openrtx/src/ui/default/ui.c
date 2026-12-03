@@ -16,35 +16,35 @@
  * Below is shown the row height for two common display densities.
  *
  *        160x128 display (MD380)            Recommended font size
- *      ┌─────────────────────────┐
- *      │  top_status_bar (16px)  │  8 pt (11 px) font with 2 px vertical padding
- *      │      top_pad (4px)      │  4 px padding
- *      │      Line 1 (20px)      │  8 pt (11 px) font with 4 px vertical padding
- *      │      Line 2 (20px)      │  8 pt (11 px) font with 4 px vertical padding
- *      │                         │
- *      │      Line 3 (40px)      │  16 pt (xx px) font with 6 px vertical padding
- *      │ RSSI+squelch bar (20px) │  20 px
- *      │      bottom_pad (4px)   │  4 px padding
- *      └─────────────────────────┘
+ *      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+ *      â”‚  top_status_bar (16px)  â”‚  8 pt (11 px) font with 2 px vertical padding
+ *      â”‚      top_pad (4px)      â”‚  4 px padding
+ *      â”‚      Line 1 (20px)      â”‚  8 pt (11 px) font with 4 px vertical padding
+ *      â”‚      Line 2 (20px)      â”‚  8 pt (11 px) font with 4 px vertical padding
+ *      â”‚                         â”‚
+ *      â”‚      Line 3 (40px)      â”‚  16 pt (xx px) font with 6 px vertical padding
+ *      â”‚ RSSI+squelch bar (20px) â”‚  20 px
+ *      â”‚      bottom_pad (4px)   â”‚  4 px padding
+ *      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
  *
  *         128x64 display (GD-77)
- *      ┌─────────────────────────┐
- *      │  top_status_bar (11 px) │  6 pt (9 px) font with 1 px vertical padding
- *      │      top_pad (1px)      │  1 px padding
- *      │      Line 1 (10px)      │  6 pt (9 px) font without vertical padding
- *      │      Line 2 (10px)      │  6 pt (9 px) font with 2 px vertical padding
- *      │      Line 3 (18px)      │  12 pt (xx px) font with 0 px vertical padding
- *      │ RSSI+squelch bar (11px) │  11 px
- *      │      bottom_pad (1px)   │  1 px padding
- *      └─────────────────────────┘
+ *      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+ *      â”‚  top_status_bar (11 px) â”‚  6 pt (9 px) font with 1 px vertical padding
+ *      â”‚      top_pad (1px)      â”‚  1 px padding
+ *      â”‚      Line 1 (10px)      â”‚  6 pt (9 px) font without vertical padding
+ *      â”‚      Line 2 (10px)      â”‚  6 pt (9 px) font with 2 px vertical padding
+ *      â”‚      Line 3 (18px)      â”‚  12 pt (xx px) font with 0 px vertical padding
+ *      â”‚ RSSI+squelch bar (11px) â”‚  11 px
+ *      â”‚      bottom_pad (1px)   â”‚  1 px padding
+ *      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
  *
  *         128x48 display (RD-5R)
- *      ┌─────────────────────────┐
- *      │  top_status_bar (11 px) │  6 pt (9 px) font with 1 px vertical padding
- *      ├─────────────────────────┤  1 px line
- *      │      Line 2 (10px)      │  8 pt (11 px) font with 4 px vertical padding
- *      │      Line 3 (18px)      │  8 pt (11 px) font with 4 px vertical padding
- *      └─────────────────────────┘
+ *      â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+ *      â”‚  top_status_bar (11 px) â”‚  6 pt (9 px) font with 1 px vertical padding
+ *      â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤  1 px line
+ *      â”‚      Line 2 (10px)      â”‚  8 pt (11 px) font with 4 px vertical padding
+ *      â”‚      Line 3 (18px)      â”‚  8 pt (11 px) font with 4 px vertical padding
+ *      â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
  */
 
 #include <stdio.h>
@@ -1325,8 +1325,8 @@ void ui_drawSplashScreen()
     static const fontSize_t call_font = FONT_SIZE_6PT;
     #endif
 
-    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "O P N\nR T X");
-    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, state.settings.callsign);
+    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "Black\nSheep");
+    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, "ovejanegra15");
 
     vp_announceSplashScreen();
 }
