@@ -198,7 +198,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetraStatus st;
     tetra_getStatus(&st);
-    if (!st.call || st.callEncrypted || (st.callDst == 0 && st.talker == 0))
+    if (st.callEncrypted)
         return;
 
     /*
