@@ -5,6 +5,7 @@
  */
 
 #include "protocols/TETRA/TetraSpeech.h"
+#include "protocols/TETRA/TetraStatus.h"
 
 #ifdef CONFIG_TETRA_SPEECH
 
@@ -195,6 +196,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
 
+    struct tetraStatus st;
+    tetra_getStatus(&st);
+    if (!st.call || st.callEncrypted || (st.callDst == 0 && st.talker == 0))
+        return;
+
     /*
      * One decoder plays one stream: follow the timeslot of the first speech
      * heard and ignore the others, or two calls on different timeslots would
@@ -220,13 +226,15 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
+        if (sp.bfi[i]) {
+            statBad++;
+            continue;
+        }
         struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
         memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
-        f->bfi = sp.bfi[i];
+        f->bfi = 0;
         queueCount++;
         statFrames++;
-        if (sp.bfi[i])
-            statBad++;
     }
     pthread_mutex_unlock(&queueMutex);
 }
