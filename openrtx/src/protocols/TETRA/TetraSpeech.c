@@ -117,7 +117,11 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            if (f.bfi) {
+                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
+            } else {
+                oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            }
             playFrames++;
             silence = 0;
         } else {
