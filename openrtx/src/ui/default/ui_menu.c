@@ -662,7 +662,7 @@ void _ui_drawMenuTop(ui_state_t* ui_state)
     gfx_clearScreen();
     // Print "Menu" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
-              color_white, currentLanguage->menu);
+              color_white, "Menu Ovejero");
     // Print menu entries
     _ui_drawMenuList(ui_state->menu_selected, _ui_getMenuTopEntryName);
 }
@@ -897,7 +897,7 @@ void _ui_drawMenuAbout(ui_state_t* ui_state)
         logo_pos.x = 0;
         logo_pos.y = CONFIG_SCREEN_HEIGHT / 5;
         gfx_print(logo_pos, FONT_SIZE_12PT, TEXT_ALIGN_CENTER, yellow_fab413,
-                  "O P N\nR T X");
+                  "BLACK\nSHEEP");
     }
     else
     {
