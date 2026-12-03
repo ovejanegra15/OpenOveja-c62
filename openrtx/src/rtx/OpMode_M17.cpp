@@ -358,11 +358,10 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     int pop2 = 0;
     if(pop1 == 0)
     {
-        if(!platform_getPttStatus()) { lastFrame = true; startRx = true; status- = OFF; } else { pop2 = codec_popFrame(dataFrame.data() + 8, false); }
+        if(!platform_getPttStatus()) { lastFrame = true; startRx = true; status->opStatus = OFF; } else { pop2 = codec_popFrame(dataFrame.data() + 8, false); }
         if((pop2 == -EAGAIN) && platform_getPttStatus()) { return; }
     }
 
-    int pop2 = 0;
     if(pop1 == 0)
     {
         pop2 = codec_popFrame(dataFrame.data() + 8, false);
