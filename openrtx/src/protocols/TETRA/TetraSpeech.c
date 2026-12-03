@@ -126,7 +126,7 @@ static void playBurst(void)
             silence = 0;
         } else {
             memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            silence++;
+            silence = SILENCE_FRAMES;
         }
         outputStream_sync(stream, true);
     }
