@@ -349,10 +349,18 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     bool      lastFrame = false;
 
     // Wait until there are 16 bytes of compressed speech, then send them
-    codec_popFrame(dataFrame.data(),     true);
-    codec_popFrame(dataFrame.data() + 8, true);
+    // Wait until there are 16 bytes of compressed speech, or abort on PTT release
+    int pop1 = codec_popFrame(dataFrame.data(),     false);
+    if((pop1 == -EAGAIN) && platform_getPttStatus()) { return; }
 
-    if(platform_getPttStatus() == false)
+    int pop2 = 0;
+    if(pop1 == 0)
+    {
+        pop2 = codec_popFrame(dataFrame.data() + 8, false);
+        if((pop2 == -EAGAIN) && platform_getPttStatus()) { return; }
+    }
+
+    if((platform_getPttStatus() == false) || ((pop1 < 0) && (pop1 != -EAGAIN)) || ((pop2 < 0) && (pop2 != -EAGAIN)))
     {
         lastFrame = true;
         startRx   = true;

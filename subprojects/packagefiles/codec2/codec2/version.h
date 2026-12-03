@@ -1,15 +1,15 @@
 /*---------------------------------------------------------------------------*\
 
   FILE........: version.h
-  AUTHOR......: Tomas Härdin
-  DATE CREATED: 03 November 2017
+  AUTHOR......: Jose Perez Ruiz
+  DATE CREATED: 03 Diciembre 2026
 
   Codec 2 VERSION #defines
 
 \*---------------------------------------------------------------------------*/
 
 /*
-  Copyright (C) 2017 Tomas Härdin
+  Copyright (C) 2026 Jose Perez Ruiz
 
   All rights reserved.
 
