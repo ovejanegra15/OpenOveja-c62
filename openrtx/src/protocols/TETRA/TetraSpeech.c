@@ -205,11 +205,14 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (st.talker == 0) {
         followTn = 0;
     }
-    if (followTn != 0 && t->time.tn != followTn && (now - followLast < FOLLOW_HOLD_MS)) {
-        return;
+    if (followTn != 0 && t->time.tn != followTn) {
+        if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0)
+            return;
     }
-    followTn = t->time.tn;
-    followLast = now;
+    if (followTn == 0 || t->time.tn == followTn) {
+        followTn = t->time.tn;
+        followLast = now;
+    }
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
