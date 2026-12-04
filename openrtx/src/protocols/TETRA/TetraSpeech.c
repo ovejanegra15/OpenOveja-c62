@@ -192,8 +192,12 @@ void tetraSpeech_stop(void)
 
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
-    if (!running || t->encrypted || t->circuit_type != 0)
+    if (!running || t->encrypted || t->circuit_type != 0) {
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
         return;
+    }
 
     struct tetraStatus st;
     tetra_getStatus(&st);

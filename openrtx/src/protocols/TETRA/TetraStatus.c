@@ -111,7 +111,7 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
     (void)user;
 
     /* Speech first, outside the status lock */
-    if (ev->type == TETRA_EV_TRAFFIC)
+    if (ev->type == TETRA_EV_TRAFFIC && !ev->u.traffic.encrypted && ev->u.traffic.circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && (ev->u.traffic.talker_ssi != 0 || status.talker != 0))
         tetraSpeech_traffic(&ev->u.traffic);
 
     const bool dmo = ev->mode == TETRA_MODE_DMO;
