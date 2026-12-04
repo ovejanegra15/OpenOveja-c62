@@ -198,13 +198,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetraStatus st;
     tetra_getStatus(&st);
-    if (!st.call || st.callEncrypted || !st.callGroup || st.talker == 0)
+    if (!st.call || st.callEncrypted || !st.callGroup || st.talker == 0 || t->encrypted)
         return;
 
     long long now = getTick();
+    /* Only lock onto a timeslot that carries an active group call (GSSI) with talker (ISSI) */
     if (followTn != 0 && t->time.tn != followTn
         && now - followLast < FOLLOW_HOLD_MS) {
-        /* Switch immediately when a valid group call with talker arrives on another timeslot */
         followTn = t->time.tn;
     }
     followTn = t->time.tn;
