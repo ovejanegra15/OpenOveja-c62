@@ -202,7 +202,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     long long now = getTick();
-    /* Only lock onto a timeslot that carries an active group call (GSSI) with talker (ISSI) */
+    /* Follow the timeslot carrying the active group call with talker (GSSI + ISSI) */
     if (followTn != 0 && t->time.tn != followTn
         && now - followLast < FOLLOW_HOLD_MS) {
         followTn = t->time.tn;
