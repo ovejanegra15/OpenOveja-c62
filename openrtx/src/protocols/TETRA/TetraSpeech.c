@@ -202,15 +202,20 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     long long now = getTick();
-    if (st.talker == 0 || st.callDst == 0) {
+    if (!st.call || st.callDst == 0 || st.talker == 0) {
         followTn = 0;
+        return;
     }
     if (followTn != 0 && t->time.tn != followTn) {
         if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0 || t->talker_ssi != st.talker)
             return;
     }
-    if (followTn == 0 || t->time.tn == followTn) {
+    if (followTn == 0) {
+        if (t->talker_ssi != 0 && t->talker_ssi != st.talker)
+            return;
         followTn = t->time.tn;
+        followLast = now;
+    } else if (t->time.tn == followTn) {
         followLast = now;
     }
 
