@@ -209,12 +209,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0 || t->talker_ssi != st.talker)
             return;
     }
-    if (followTn == 0) {
-        if (t->talker_ssi == 0 && st.talker == 0)
-            return;
+    if (followTn == 0 || t->time.tn == followTn) {
         followTn = t->time.tn;
-        followLast = now;
-    } else if (t->time.tn == followTn) {
         followLast = now;
     }
 
