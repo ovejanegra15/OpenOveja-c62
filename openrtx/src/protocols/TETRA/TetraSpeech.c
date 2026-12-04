@@ -47,8 +47,7 @@ static volatile uint32_t playStreams;  /* Output streams started and synced */
 static volatile uint32_t playBusy;     /* Speaker path refused */
 static volatile uint32_t playNoStream; /* Output stream did not start */
 static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
-static uint8_t followTn;               /* rtx thread only, 0 = none */
-static long long followLast;           /* rtx thread only, ms */
+static long long tsLast[5]; /* rtx thread only, per timeslot 1..4 (ms) */
 static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
 
@@ -156,7 +155,7 @@ void tetraSpeech_start(void)
     pthread_mutex_lock(&queueMutex);
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
-    followTn = 0;
+    memset(tsLast, 0, sizeof(tsLast));
     stopRequest = false;
 
     pthread_attr_init(&attr);
@@ -198,26 +197,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetraStatus st;
     tetra_getStatus(&st);
-    if (!st.call || st.callDst == 0 || st.talker == 0 || t->encrypted || (t->talker_ssi != 0 && t->talker_ssi != st.talker))
+    uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
+    if (!st.call || st.callDst == 0 || talker == 0 || st.callEncrypted)
+        return;
+    if (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker)
         return;
 
+    uint8_t tn = t->time.tn;
     long long now = getTick();
-    if (!st.call || st.callDst == 0 || st.talker == 0) {
-        followTn = 0;
-        return;
-    }
-    if (followTn != 0 && t->time.tn != followTn) {
-        if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0 || t->talker_ssi != st.talker)
-            return;
-    }
-    if (followTn == 0) {
-        if (t->talker_ssi != 0 && t->talker_ssi != st.talker)
-            return;
-        followTn = t->time.tn;
-        followLast = now;
-    } else if (t->time.tn == followTn) {
-        followLast = now;
-    }
+    if (tn >= 1 && tn <= 4)
+        tsLast[tn] = now;
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);

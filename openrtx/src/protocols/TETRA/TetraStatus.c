@@ -14,7 +14,7 @@
 
 /* A call is shown this long after its last activity, if no release is seen */
 #define CALL_TIMEOUT_MS 10000
-#define VOICE_TIMEOUT_MS 1000
+#define VOICE_TIMEOUT_MS 350
 
 static pthread_mutex_t statusMutex = PTHREAD_MUTEX_INITIALIZER;
 static struct tetraStatus status; /* Under statusMutex */
@@ -26,7 +26,7 @@ void tetra_getStatus(struct tetraStatus *out)
     pthread_mutex_lock(&statusMutex);
     long long now = getTick();
     status.call = status.call && (now - lastCall < CALL_TIMEOUT_MS);
-    status.voice = status.call && (now - lastVoice < VOICE_TIMEOUT_MS);
+    status.voice = status.call && (status.callDst != 0) && (status.talker != 0) && !status.callEncrypted && (now - lastVoice < VOICE_TIMEOUT_MS);
     *out = status;
     pthread_mutex_unlock(&statusMutex);
 }
@@ -161,13 +161,16 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
+            uint32_t activeTalker = (t->talker_ssi != 0) ? t->talker_ssi : status.talker;
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
             status.callEncrypted |= t->encrypted;
             if (!status.call)
                 status.callId = t->call_id;
             status.call = true;
-            lastCall = lastVoice = getTick();
+            lastCall = getTick();
+            if (!t->encrypted && t->circuit_type == 0 && status.callDst != 0 && activeTalker != 0)
+                lastVoice = lastCall;
             break;
         }
 
