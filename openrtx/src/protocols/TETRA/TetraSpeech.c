@@ -102,6 +102,7 @@ static void playBurst(void)
         return;
     }
 
+    memset(&channelWs, 0, sizeof(channelWs));
     oa_dec_init(&decoder, &oa_tables_tetra);
     outputStream_sync(stream, false);
     playStreams++;
