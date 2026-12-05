@@ -219,13 +219,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (tn < 1 || tn > 4)
         return;
 
+    static uint8_t activeTn = 0;
+    static long long activeTnLast = 0;
     if (activeTn != 0 && activeTn != tn && t->talker_ssi == 0) {
         statOtherTs++;
         return;
     }
     long long now = getTick();
-    static uint8_t activeTn = 0;
-    static long long activeTnLast = 0;
     if (activeTn != 0 && activeTn != tn && (now - activeTnLast < 10000)) {
         statOtherTs++;
         return;
