@@ -174,6 +174,8 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             uint32_t activeTalker = (t->talker_ssi != 0) ? t->talker_ssi : status.talker;
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
+            if (!t->encrypted && t->circuit_type == 0 && t->talker_ssi != 0 && t->talker_ssi != status.talker)
+                status.callEncrypted = false;
             status.callEncrypted |= t->encrypted;
             if (!status.call)
                 status.callId = t->call_id;

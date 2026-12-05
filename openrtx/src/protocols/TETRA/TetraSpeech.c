@@ -208,8 +208,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         pthread_mutex_unlock(&queueMutex);
         return;
     }
-    if (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker)
+    if (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker) {
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
         return;
+    }
 
     uint8_t tn = t->time.tn;
     long long now = getTick();
