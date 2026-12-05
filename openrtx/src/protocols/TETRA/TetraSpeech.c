@@ -20,7 +20,7 @@
 #include "interfaces/delays.h"
 
 #define QUEUE_FRAMES 16     /* 480 ms */
-#define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
+#define PREBUFFER_FRAMES 8  /* 150 ms: frame 18 leaves a 113 ms gap */
 #define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
@@ -202,7 +202,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
     uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
-    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted || st.callDst == 0 || talker == 0) {
+    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted || st.callDst == 0 || talker == 0 || t->talker_ssi == 0) {
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
@@ -234,6 +234,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     activeTn = tn;
     activeTnLast = now;
     tsLast[tn] = now;
+
+    static uint32_t lastDst = 0;
+    static uint32_t lastTalker = 0;
+    if (st.callDst != lastDst || talker != lastTalker) {
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+        lastDst = st.callDst;
+        lastTalker = talker;
+    }
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
