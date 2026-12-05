@@ -60,7 +60,7 @@
  * clean signal 10 to 20%. Above BAD_ERROR the loops stop adapting, and after
  * BAD_SYMBOLS (0.45 s) of it the demodulator acquires again from scratch.
  */
-#define BAD_ERROR (0.45f * PI_F / 4)
+#define BAD_ERROR (0.32f * PI_F / 4)
 #define BAD_SYMBOLS 8192
 /* After acquiring, the loops converge freely this long (0.45 s) */
 #define GRACE_SYMBOLS (WARMUP_SYMBOLS + ACQUIRE_SYMBOLS + 8192)
