@@ -222,7 +222,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     long long now = getTick();
     static uint8_t activeTn = 0;
     static long long activeTnLast = 0;
-    if (activeTn != 0 && activeTn != tn && (now - activeTnLast < 1500)) {
+    if (activeTn != 0 && activeTn != tn && (now - activeTnLast < 5000)) {
         statOtherTs++;
         return;
     }
