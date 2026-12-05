@@ -103,6 +103,7 @@ static void playBurst(void)
     }
 
     memset(&channelWs, 0, sizeof(channelWs));
+    memset(&decoder, 0, sizeof(decoder));
     oa_dec_init(&decoder, &oa_tables_tetra);
     outputStream_sync(stream, false);
     playStreams++;
@@ -254,7 +255,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
-        if (sp.bfi[i]) {
+        if (sp.bfi[i] != 0) {
             statBad++;
             continue;
         }
