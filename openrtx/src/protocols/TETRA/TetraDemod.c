@@ -67,7 +67,7 @@
 /* A timing jump degrades the signal: only look for one above this error */
 #define SLIP_ERROR (0.30f * PI_F / 4)
 /* Follow a timing jump of 2 or more samples when its cost is this lower */
-#define SLIP_RATIO 0.5f
+#define SLIP_RATIO 0.05f
 #define POLARITY_WINDOW 16384
 /*
  * After this many re-acquisitions without a good block decoded between
