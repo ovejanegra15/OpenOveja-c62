@@ -230,6 +230,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
+        memset(&channelWs, 0, sizeof(channelWs));
     }
     activeTn = tn;
     activeTnLast = now;
