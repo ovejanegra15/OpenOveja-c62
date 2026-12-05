@@ -21,7 +21,7 @@
 
 #define QUEUE_FRAMES 16     /* 480 ms */
 #define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
-#define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
+#define SILENCE_FRAMES 60   /* About one second of 30 ms frames */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
 
