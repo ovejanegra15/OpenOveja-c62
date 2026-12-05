@@ -225,6 +225,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         statOtherTs++;
         return;
     }
+    if (st.callDst == 0 || t->talker_ssi == 0 || t->time.tn < 1 || t->time.tn > 4) {
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+        return;
+    }
     if (activeTn != 0 && activeTn != tn) {
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;

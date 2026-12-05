@@ -181,7 +181,7 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
                 status.callId = t->call_id;
             status.call = true;
             lastCall = getTick();
-            if (!t->encrypted && t->circuit_type == 0 && status.callDst != 0 && activeTalker != 0)
+            if (!t->encrypted && t->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && t->talker_ssi != 0 && activeTalker != 0)
                 lastVoice = lastCall;
             break;
         }
