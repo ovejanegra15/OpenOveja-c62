@@ -111,8 +111,18 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
     (void)user;
 
     /* Speech first, outside the status lock */
-    if (ev->type == TETRA_EV_TRAFFIC && !ev->u.traffic.encrypted && ev->u.traffic.circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && (ev->u.traffic.talker_ssi != 0 || status.talker != 0))
-        tetraSpeech_traffic(&ev->u.traffic);
+    if (ev->type == TETRA_EV_TRAFFIC) {
+        pthread_mutex_lock(&statusMutex);
+        const struct tetra_traffic *tr = &ev->u.traffic;
+        uint32_t tk = (tr->talker_ssi != 0) ? tr->talker_ssi : status.talker;
+        if (!tr->encrypted && tr->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && tk != 0) {
+            struct tetra_traffic copy = *tr;
+            pthread_mutex_unlock(&statusMutex);
+            tetraSpeech_traffic(&copy);
+        } else {
+            pthread_mutex_unlock(&statusMutex);
+        }
+    }
 
     const bool dmo = ev->mode == TETRA_MODE_DMO;
     pthread_mutex_lock(&statusMutex);
