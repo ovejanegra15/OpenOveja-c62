@@ -202,7 +202,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
     uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
-    if (!st.call || st.callDst == 0 || talker == 0 || st.callEncrypted) {
+    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted) {
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
@@ -225,7 +225,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         statOtherTs++;
         return;
     }
-    if (st.callDst == 0 || talker == 0 || t->time.tn < 1 || t->time.tn > 4) {
+    if (t->time.tn < 1 || t->time.tn > 4) {
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
