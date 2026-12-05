@@ -385,8 +385,6 @@ static size_t symbol(struct tetraDemod *dm, float d, int8_t *soft)
             dm->eqBiasGood = dm->eqBias;
             dm->eqHeld = false;
         } else if (!adapt && !dm->eqHeld) {
-            memcpy(dm->eq, dm->eqGood, sizeof(dm->eq));
-            dm->eqBias = dm->eqBiasGood;
             dm->eqHeld = true;
         }
     }
