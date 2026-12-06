@@ -206,39 +206,36 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     static uint8_t lastTn = 0;
-    static uint8_t voiceTn = 0;
+    static uint8_t lockedVoiceTn = 0;
     static long long lastGoodVoiceMs = 0;
     static int goodStreak = 0;
     long long now = getTick();
 
+    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
+        if ((now - lastGoodVoiceMs) < 2500) {
+            return;
+        }
+        lockedVoiceTn = 0;
+    }
+
     struct tetraStatus st;
     tetra_getStatus(&st);
-
-    if (!st.call || st.callEncrypted) {
-        voiceTn = 0;
-    }
-
-    /* Bloquear estrictamente otros timeslots cuando hay voz limpia o llamada clara fijada */
-    if (voiceTn != 0 && tn != voiceTn && ((now - lastGoodVoiceMs) < 1500 || st.call)) {
-        return;
-    }
-    if (lastTn != 0 && lastTn != tn && ((now - lastGoodVoiceMs) < 1200 || (st.call && !st.callEncrypted))) {
-        return;
-    }
 
     uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
     if (t->encrypted || t->circuit_type != 0 || st.callEncrypted || st.callDst == 0 || talker == 0 ||
         (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker)) {
-        goodStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
+        if (lockedVoiceTn == 0 || tn == lockedVoiceTn) {
+            goodStreak = 0;
+            pthread_mutex_lock(&queueMutex);
+            queueHead = queueCount = 0;
+            pthread_mutex_unlock(&queueMutex);
+            memset(&channelWs, 0, sizeof(channelWs));
+            oa_dec_init(&decoder, &oa_tables_tetra);
+        }
         return;
     }
 
-    if (lastTn != 0 && lastTn != tn) {
+    if (lastTn != 0 && lastTn != tn && lockedVoiceTn == 0) {
         goodStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
@@ -246,8 +243,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         memset(&channelWs, 0, sizeof(channelWs));
         oa_dec_init(&decoder, &oa_tables_tetra);
         }
-    if (goodStreak >= 6 || (now - lastGoodVoiceMs) < 1500) {
-        voiceTn = tn;
+    if (goodStreak >= 2 || (now - lastGoodVoiceMs) < 2500) {
+        lockedVoiceTn = tn;
     }
     lastTn = tn;
     tsLast[tn] = now;
