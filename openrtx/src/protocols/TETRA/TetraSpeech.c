@@ -207,7 +207,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     static uint8_t lastTn = 0;
     static uint8_t lockedVoiceTn = 0;
-    static uint32_t lockedTalker = 0;
     static long long lastGoodVoiceMs = 0;
     static int goodStreak = 0;
     long long now = getTick();
@@ -215,10 +214,21 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    if (st.callEncrypted || t->encrypted || t->circuit_type != 0) {
+    if (st.callEncrypted) {
+        lockedVoiceTn = 0;
+    }
+
+    /* Si hay un timeslot de voz fijado y voz reciente o llamada clara activa, descartar otros timeslots sin resetear */
+    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
+        if ((now - lastGoodVoiceMs) < 3000 || (st.call && !st.callEncrypted)) {
+            return;
+        }
+        lockedVoiceTn = 0;
+    }
+
+    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted) {
         if (lockedVoiceTn == 0 || tn == lockedVoiceTn) {
             lockedVoiceTn = 0;
-            lockedTalker = 0;
             goodStreak = 0;
             pthread_mutex_lock(&queueMutex);
             queueHead = queueCount = 0;
@@ -229,33 +239,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Si llega una trama de voz con locutor claro (talker_ssi != 0) en otro timeslot tras una pausa, permitir que tome el relevo */
-    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
-        if ((now - lastGoodVoiceMs) < 1200 && t->talker_ssi == 0) {
-            return;
-        }
-        if ((now - lastGoodVoiceMs) < 1200 && lockedTalker != 0 && t->talker_ssi == lockedTalker) {
-            return;
-        }
-        lockedVoiceTn = 0;
-        lockedTalker = 0;
-        goodStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
-    }
-
     uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
     if (st.callDst == 0 || talker == 0) {
         return;
     }
 
-    if (t->talker_ssi != 0) {
-        lockedTalker = t->talker_ssi;
-        lockedVoiceTn = tn;
-    } else if (lockedVoiceTn == 0) {
+    if (lockedVoiceTn == 0 && (goodStreak >= 1 || t->talker_ssi != 0)) {
         lockedVoiceTn = tn;
     }
 
