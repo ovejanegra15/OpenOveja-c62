@@ -58,9 +58,6 @@ static volatile bool stopRequest;
 
 static unsigned queued(void)
 {
-    if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
     unsigned n = queueCount;
     pthread_mutex_unlock(&queueMutex);
@@ -70,9 +67,6 @@ static unsigned queued(void)
 static bool pop(struct frame *f)
 {
     bool ok = false;
-    if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
     if (queueCount > 0) {
         *f = queue[queueHead];
@@ -160,9 +154,6 @@ void tetraSpeech_start(void)
     if (running)
         return;
 
-    if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
@@ -204,9 +195,6 @@ void tetraSpeech_stop(void)
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0) {
-        if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
@@ -246,11 +234,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
         candVoiceTn = tn;
         goodStreak = 0;
-        badStreak = 0;
-        if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
-        pthread_mutex_lock(&queueMutex);
+        badStreak = 0;pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
         memset(&channelWs, 0, sizeof(channelWs));
@@ -266,9 +250,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         candVoiceTn = 0;
         goodStreak = 0;
         badStreak = 0;
-        if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
@@ -299,7 +280,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    if (lockedVoiceTn == 0 && goodStreak < 10) {
+        if (lockedVoiceTn == 0 && goodStreak < 10) {
             return;
         }
         pthread_mutex_lock(&queueMutex);
