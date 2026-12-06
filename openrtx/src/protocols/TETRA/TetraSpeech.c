@@ -235,6 +235,11 @@ tsLast[tn] = now;
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
+    if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
+        statBad += 2;
+        return;
+    }
+
     pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
         /* On overflow drop the oldest frame */
