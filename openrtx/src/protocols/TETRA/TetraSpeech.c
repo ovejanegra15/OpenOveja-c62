@@ -211,16 +211,17 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     static int goodStreak = 0;
     long long now = getTick();
 
-    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
-        if ((now - lastGoodVoiceMs) < 2500) {
-            return;
-        }
-        lockedVoiceTn = 0;
-    }
-
     struct tetraStatus st;
     tetra_getStatus(&st);
     if (st.callEncrypted) {
+        lockedVoiceTn = 0;
+    }
+
+    /* Mantener bloqueado el timeslot de voz mientras haya voz limpia reciente o llamada activa sin cifrar */
+    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
+        if ((now - lastGoodVoiceMs) < 4000 || (st.call && !st.callEncrypted)) {
+            return;
+        }
         lockedVoiceTn = 0;
     }
 
@@ -246,7 +247,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         memset(&channelWs, 0, sizeof(channelWs));
         oa_dec_init(&decoder, &oa_tables_tetra);
         }
-    if (goodStreak >= 2 || (now - lastGoodVoiceMs) < 2500) {
+    if (goodStreak >= 1 || (now - lastGoodVoiceMs) < 4000) {
         lockedVoiceTn = tn;
     }
     lastTn = tn;
