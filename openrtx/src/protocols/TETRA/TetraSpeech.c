@@ -223,11 +223,13 @@ if (tn < 1 || tn > 4)
 
 static uint8_t lastTn = 0;
 static long long lastGoodVoiceMs = 0;
+static int goodStreak = 0;
 long long now = getTick();
 if (lastTn != 0 && lastTn != tn) {
-    if ((now - lastGoodVoiceMs) < 600) {
+    if ((now - lastGoodVoiceMs) < 900) {
         return;
     }
+    goodStreak = 0;
     pthread_mutex_lock(&queueMutex);
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
@@ -240,6 +242,7 @@ tsLast[tn] = now;
     tetra_speech_decode(&channelWs, t, &sp);
 
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
+        goodStreak = 0;
         statBad += 2;
         return;
     }
@@ -252,6 +255,7 @@ tsLast[tn] = now;
             queueCount--;
         }
         if (sp.bfi[i] != 0) {
+            goodStreak = 0;
             statBad++;
             continue;
         }
@@ -260,7 +264,10 @@ tsLast[tn] = now;
         f->bfi = 0;
         queueCount++;
         statFrames++;
-        lastGoodVoiceMs = getTick();
+        goodStreak++;
+        if (goodStreak >= 6) {
+            lastGoodVoiceMs = getTick();
+        }
     }
     pthread_mutex_unlock(&queueMutex);
 }
