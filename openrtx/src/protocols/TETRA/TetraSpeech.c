@@ -216,21 +216,26 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Liberar el anclaje solo si el timeslot bloqueado lleva >= 2500 ms sin voz buena */
-    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 2500) {
+    /* Si el timeslot anclado acumula silbidos/fallos (badStreak >= 10) o supera 2500 ms sin voz buena, soltar ancla */
+    if (lockedVoiceTn != 0 && ((now - lastGoodVoiceMs) >= 2500 || badStreak >= 10)) {
         lockedVoiceTn = 0;
         candVoiceTn = 0;
         goodStreak = 0;
         badStreak = 0;
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+        memset(&channelWs, 0, sizeof(channelWs));
+        oa_dec_init(&decoder, &oa_tables_tetra);
     }
 
-    /* Bloqueo estricto: descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este activo */
+    /* Descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este anclado */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
         statOtherTs++;
         return;
     }
 
-    /* Si no hay anclaje aun y llega otro timeslot distinto al candidato, purgar cola y decodificador */
+    /* Antes de anclar, si cambia el timeslot candidato, limpiar estado para no mezclar silbidos */
     if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
         candVoiceTn = tn;
         goodStreak = 0;
@@ -263,8 +268,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Anclar lockedVoiceTn tras racha limpia (goodStreak >= 4) en el timeslot candidato */
-    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 4) {
+    /* Fijar lockedVoiceTn solo cuando el candidato acumula racha limpia real (goodStreak >= 6) */
+    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 6) {
         lockedVoiceTn = tn;
         badStreak = 0;
     }
