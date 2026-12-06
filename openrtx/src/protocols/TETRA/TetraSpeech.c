@@ -201,43 +201,45 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
+    uint8_t tn = t->time.tn;
+    if (tn < 1 || tn > 4)
+        return;
+
+    static uint8_t lastTn = 0;
+    static long long lastGoodVoiceMs = 0;
+    static int goodStreak = 0;
+    long long now = getTick();
+
     struct tetraStatus st;
     tetra_getStatus(&st);
+
+    /* Si hay voz limpia activa o llamada clara fijada en otro timeslot, suprimir trafico/silbidos de otros timeslots */
+    if (lastTn != 0 && lastTn != tn && ((now - lastGoodVoiceMs) < 900 || (st.call && !st.callEncrypted))) {
+        return;
+    }
+
     uint32_t talker = (t->talker_ssi != 0) ? t->talker_ssi : st.talker;
-    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted || st.callDst == 0 || talker == 0) {
+    if (t->encrypted || t->circuit_type != 0 || st.callEncrypted || st.callDst == 0 || talker == 0 ||
+        (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker)) {
+        goodStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
+        memset(&channelWs, 0, sizeof(channelWs));
+        oa_dec_init(&decoder, &oa_tables_tetra);
         return;
     }
-    if (t->talker_ssi != 0 && st.talker != 0 && t->talker_ssi != st.talker) {
+
+    if (lastTn != 0 && lastTn != tn) {
+        goodStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
-        return;
-    }
-
-uint8_t tn = t->time.tn;
-if (tn < 1 || tn > 4)
-    return;
-
-static uint8_t lastTn = 0;
-static long long lastGoodVoiceMs = 0;
-static int goodStreak = 0;
-long long now = getTick();
-if (lastTn != 0 && lastTn != tn) {
-    if ((now - lastGoodVoiceMs) < 900) {
-        return;
-    }
-    goodStreak = 0;
-    pthread_mutex_lock(&queueMutex);
-    queueHead = queueCount = 0;
-    pthread_mutex_unlock(&queueMutex);
-    memset(&channelWs, 0, sizeof(channelWs));
-    oa_dec_init(&decoder, &oa_tables_tetra);
-}
-lastTn = tn;
-tsLast[tn] = now;
+        memset(&channelWs, 0, sizeof(channelWs));
+        oa_dec_init(&decoder, &oa_tables_tetra);
+        }
+    lastTn = tn;
+    tsLast[tn] = now;
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
