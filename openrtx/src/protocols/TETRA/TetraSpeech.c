@@ -222,8 +222,12 @@ if (tn < 1 || tn > 4)
     return;
 
 static uint8_t lastTn = 0;
+static long long lastGoodVoiceMs = 0;
 long long now = getTick();
 if (lastTn != 0 && lastTn != tn) {
+    if ((now - lastGoodVoiceMs) < 600) {
+        return;
+    }
     pthread_mutex_lock(&queueMutex);
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
@@ -256,6 +260,7 @@ tsLast[tn] = now;
         f->bfi = 0;
         queueCount++;
         statFrames++;
+        lastGoodVoiceMs = getTick();
     }
     pthread_mutex_unlock(&queueMutex);
 }
