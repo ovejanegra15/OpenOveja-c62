@@ -216,25 +216,26 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Liberar el anclaje solo tras 6000 ms sin voz buena confirmada en el timeslot bloqueado */
-    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 6000) {
+    /* Liberar el anclaje solo si el timeslot bloqueado lleva >= 2500 ms sin voz buena */
+    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 2500) {
         lockedVoiceTn = 0;
         candVoiceTn = 0;
         goodStreak = 0;
         badStreak = 0;
     }
 
-    /* Bloqueo estricto: descartar cualquier paquete de un timeslot distinto al anclado sin tocar estado */
+    /* Bloqueo estricto: descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este activo */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
         statOtherTs++;
         return;
     }
 
-    /* Antes de anclar, si cambia el timeslot candidato, purgar cola y decodificador */
+    /* Si no hay anclaje aun y llega otro timeslot distinto al candidato, purgar cola y decodificador */
     if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
         candVoiceTn = tn;
         goodStreak = 0;
-        badStreak = 0;pthread_mutex_lock(&queueMutex);
+        badStreak = 0;
+        pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
         memset(&channelWs, 0, sizeof(channelWs));
@@ -262,8 +263,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Promover a anclaje firme solo tras racha limpia alta (goodStreak >= 10) en el timeslot candidato */
-    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 10) {
+    /* Anclar lockedVoiceTn tras racha limpia (goodStreak >= 4) en el timeslot candidato */
+    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 4) {
         lockedVoiceTn = tn;
         badStreak = 0;
     }
@@ -280,9 +281,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-        if (lockedVoiceTn == 0 && goodStreak < 10) {
-            return;
-        }
         pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
         /* On overflow drop the oldest frame */
