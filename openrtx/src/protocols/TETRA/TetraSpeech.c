@@ -218,9 +218,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         lockedVoiceTn = 0;
     }
 
-    /* Si hay un timeslot de voz fijado y voz reciente o llamada clara activa, descartar otros timeslots sin resetear */
+    /* Bloqueo estricto de cualquier timeslot distinto al de voz anclada */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
-        if ((now - lastGoodVoiceMs) < 3000 || (st.call && !st.callEncrypted)) {
+        if ((now - lastGoodVoiceMs) < 5000 || (st.call && !st.callEncrypted)) {
             return;
         }
         lockedVoiceTn = 0;
@@ -244,9 +244,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    if (lockedVoiceTn == 0 && (goodStreak >= 1 || t->talker_ssi != 0)) {
+    if (lockedVoiceTn == 0) {
         lockedVoiceTn = tn;
     }
+    lastGoodVoiceMs = now;
 
     lastTn = tn;
     tsLast[tn] = now;
