@@ -214,17 +214,18 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Liberar el anclaje solo tras 10000 ms sin voz en el timeslot bloqueado */
-    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 10000) {
+    /* Liberar el anclaje si el timeslot bloqueado lleva 1500 ms sin voz buena confirmada */
+    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 1500) {
         lockedVoiceTn = 0;
+        goodStreak = 0;
     }
 
-    /* Descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este activo */
+    /* Descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este anclado */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
+        statOtherTs++;
         return;
     }
 
-    /* Si el paquete no pertenece al timeslot bloqueado, no tocar cola ni decodificador */
     if (t->encrypted || t->circuit_type != 0) {
         if (lockedVoiceTn == 0 || tn == lockedVoiceTn) {
             lockedVoiceTn = 0;
@@ -238,10 +239,14 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    if (lockedVoiceTn == 0) {
+    if (!st.call && st.callDst == 0 && t->talker_ssi == 0) {
+        return;
+    }
+
+    /* Anclar lockedVoiceTn solo tras racha de voz limpia (goodStreak >= 6) en el timeslot */
+    if (lockedVoiceTn == 0 && goodStreak >= 6) {
         lockedVoiceTn = tn;
     }
-    lastGoodVoiceMs = now;
 
     lastTn = tn;
     tsLast[tn] = now;
