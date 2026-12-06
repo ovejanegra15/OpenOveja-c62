@@ -207,6 +207,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     static uint8_t lastTn = 0;
     static uint8_t lockedVoiceTn = 0;
+    static uint8_t candVoiceTn = 0;
     static long long lastGoodVoiceMs = 0;
     static int goodStreak = 0;
     long long now = getTick();
@@ -214,28 +215,39 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Liberar el anclaje si el timeslot bloqueado lleva 1500 ms sin voz buena confirmada */
-    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 1500) {
+    /* Liberar el anclaje solo si el timeslot bloqueado lleva >= 2000 ms sin voz buena confirmada */
+    if (lockedVoiceTn != 0 && (now - lastGoodVoiceMs) >= 2000) {
         lockedVoiceTn = 0;
+        candVoiceTn = 0;
         goodStreak = 0;
     }
 
-    /* Descartar cualquier paquete de otro timeslot mientras lockedVoiceTn este anclado */
+    /* Descartar estrictamente cualquier paquete de otro timeslot mientras lockedVoiceTn este anclado */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
         statOtherTs++;
         return;
     }
 
+    /* Si cambia el timeslot candidato antes de anclar, reiniciar racha y estado del decodificador */
+    if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
+        candVoiceTn = tn;
+        goodStreak = 0;
+        memset(&channelWs, 0, sizeof(channelWs));
+        oa_dec_init(&decoder, &oa_tables_tetra);
+    }
+    if (lockedVoiceTn == 0 && candVoiceTn == 0) {
+        candVoiceTn = tn;
+    }
+
     if (t->encrypted || t->circuit_type != 0) {
-        if (lockedVoiceTn == 0 || tn == lockedVoiceTn) {
-            lockedVoiceTn = 0;
-            goodStreak = 0;
-            pthread_mutex_lock(&queueMutex);
-            queueHead = queueCount = 0;
-            pthread_mutex_unlock(&queueMutex);
-            memset(&channelWs, 0, sizeof(channelWs));
-            oa_dec_init(&decoder, &oa_tables_tetra);
-        }
+        lockedVoiceTn = 0;
+        candVoiceTn = 0;
+        goodStreak = 0;
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+        memset(&channelWs, 0, sizeof(channelWs));
+        oa_dec_init(&decoder, &oa_tables_tetra);
         return;
     }
 
@@ -243,9 +255,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Anclar lockedVoiceTn solo tras racha de voz limpia (goodStreak >= 6) en el timeslot */
-    if (lockedVoiceTn == 0 && goodStreak >= 6) {
+    /* Promover a anclaje firme tras racha limpia consecutiva (goodStreak >= 8) */
+    if (lockedVoiceTn == 0 && goodStreak >= 8) {
         lockedVoiceTn = tn;
+        candVoiceTn = tn;
     }
 
     lastTn = tn;
