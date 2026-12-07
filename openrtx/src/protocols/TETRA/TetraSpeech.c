@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -212,6 +212,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     static long long lastCallFrameMs = 0;
     static int goodStreak = 0;
     static int badStreak = 0;
+    static int tsBadCount[5] = {0};
+    static long long lastGoodVoiceMs = 0;
     long long now = getTick();
 
     struct tetraStatus st;
@@ -255,6 +257,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (activeIssi == 0 && t->talker_ssi != 0) {
             activeIssi = (uint32_t)t->talker_ssi;
         }
+    }
 
     /* Anular estrictamente cualquier otro timeslot mientras dure la Call */
     if (tn != callTn) {
