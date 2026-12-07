@@ -183,11 +183,18 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             if (t->talker_ssi != 0 && (prevTalker == 0 || t->talker_ssi != prevTalker)) {
                 status.callEncrypted = false;
             }
-            if (!status.call && status.callDst != 0 && t->talker_ssi != 0) {
+            if (!status.call && status.callDst != 0 && activeTalker != 0) {
                 status.callId = t->call_id;
                 status.call = true;
             }
             if (status.call) {
+                lastCall = getTick();
+                if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0) {
+                    lastVoice = lastCall;
+                }
+            }
+            break;
+        }
                 lastCall = getTick();
                 if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0 && t->talker_ssi != 0) {
                     lastVoice = lastCall;

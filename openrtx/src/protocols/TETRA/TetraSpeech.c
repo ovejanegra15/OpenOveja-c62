@@ -21,11 +21,11 @@
 
 #define QUEUE_FRAMES 16        /* 480 ms */
 #define PREBUFFER_FRAMES 5     /* 150 ms */
-#define SILENCE_FRAMES 25      /* ~750 ms of 30 ms frames */
+#define SILENCE_FRAMES 15      /* ~450 ms of 30 ms frames */
 #define THREAD_STACK 4096
-#define CALL_IDLE_RESET_MS 800
-#define MIN_GOOD_STREAK 4      /* Require 4 clean frames (~120 ms) */
-#define MAX_BAD_STREAK 3       /* Flush queue on 3 consecutive bad frames */
+#define CALL_IDLE_RESET_MS 900
+#define MIN_GOOD_STREAK 6      /* Require 6 clean frames (~180 ms) */
+#define MAX_BAD_STREAK 2       /* Flush queue on 2 bad frames */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -232,8 +232,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Reset lock when call/voice ends or active call timeslot is idle */
-    if (callTn != 0 && (!st.call || !st.voice || st.callEncrypted
+    if (callTn != 0 && (!st.call || st.callEncrypted
                         || (now - lastCallFrameMs) >= CALL_IDLE_RESET_MS)) {
         callTn = 0;
         activeGssi = 0;
@@ -248,13 +247,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
                    : ((st.talker != 0) ? (uint32_t)st.talker : 0);
 
-    /* Require active unencrypted Voice, call with numeric GSSI and numeric ISSI */
-    if (!st.call || !st.voice || st.callEncrypted || dst == 0 || src == 0) {
+    if (!st.call || st.callEncrypted || dst == 0 || src == 0) {
         statOtherTs++;
         return;
     }
 
-    /* Lock onto the timeslot matching the active numeric GSSI + ISSI */
     if (callTn == 0) {
         callTn = tn;
         activeGssi = dst;
@@ -265,13 +262,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         flushQueue();
     }
 
-    /* Strictly ignore other timeslots while locked */
     if (tn != callTn) {
         statOtherTs++;
         return;
     }
 
-    /* Strictly require matching numeric GSSI and ISSI */
     if (dst != activeGssi || src != activeIssi) {
         statOtherTs++;
         return;
@@ -280,7 +275,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
-    /* Reject bad frames and flush queue on sustained corruption */
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
         uint8_t badInPair = (sp.bfi[0] != 0 ? 1 : 0) + (sp.bfi[1] != 0 ? 1 : 0);
         statBad += badInPair;
