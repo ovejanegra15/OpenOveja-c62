@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -154,7 +154,7 @@ void tetraSpeech_start(void)
     if (running)
         return;
 
-        pthread_mutex_lock(&queueMutex);
+    pthread_mutex_lock(&queueMutex);
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
     memset(tsLast, 0, sizeof(tsLast));
@@ -281,16 +281,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
         goodStreak = 0;
         tsBadCount[tn] += 2;
-        tsBadCount[tn] += 2;
-        tsBadCount[tn] += 2;
-        tsBadCount[tn] += 2;
-        tsBadCount[tn] += 2;
         badStreak += 2;
         statBad += 2;
         return;
     }
 
-        pthread_mutex_lock(&queueMutex);
+    pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
         /* On overflow drop the oldest frame */
         if (queueCount == QUEUE_FRAMES) {
@@ -299,10 +295,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         }
         if (sp.bfi[i] != 0) {
             goodStreak = 0;
-            tsBadCount[tn]++;
-            tsBadCount[tn]++;
-            tsBadCount[tn]++;
-            tsBadCount[tn]++;
             tsBadCount[tn]++;
             badStreak++;
             statBad++;
@@ -314,14 +306,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         queueCount++;
         statFrames++;
         goodStreak++;
-            tsBadCount[tn] = 0;
-            lastGoodVoiceMs = now;
-            tsBadCount[tn] = 0;
-            lastGoodVoiceMs = now;
-            tsBadCount[tn] = 0;
-            tsBadCount[tn] = 0;
-            tsBadCount[tn] = 0;
-            badStreak = 0;
+        tsBadCount[tn] = 0;
+        lastGoodVoiceMs = now;
+        badStreak = 0;
         if (goodStreak >= 6) {
             lastGoodVoiceMs = getTick();
         }
