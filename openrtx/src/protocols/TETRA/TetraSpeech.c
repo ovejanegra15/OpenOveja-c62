@@ -208,8 +208,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     static uint8_t lastTn = 0;
     static uint8_t lockedVoiceTn = 0;
     static uint8_t candVoiceTn = 0;
-    static uint32_t lockedGssi = 0;
-    static uint32_t lockedIssi = 0;
     static long long lastGoodVoiceMs = 0;
     static long long whistleBlockUntil[5] = {0};
     static int tsBadCount[5] = {0};
@@ -220,16 +218,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    bool hasNumericGssiIssi = (st.callDst != 0 && t->talker_ssi != 0);
-
-    /* Solo vetar un timeslot tras una acumulacion clara de fallos (tsBadCount >= 6) para evitar cortes en voz buena */
-    if (tsBadCount[tn] >= 6) {
-        whistleBlockUntil[tn] = now + 3500;
+    /* Si un timeslot acumula varios fallos (tsBadCount >= 4), silenciarlo temporalmente 1500 ms */
+    if (tsBadCount[tn] >= 4) {
+        whistleBlockUntil[tn] = now + 1500;
         tsBadCount[tn] = 0;
         if (lockedVoiceTn == tn) {
             lockedVoiceTn = 0;
-            lockedGssi = 0;
-            lockedIssi = 0;
         }
         if (candVoiceTn == tn) {
             candVoiceTn = 0;
@@ -238,45 +232,40 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Descartar paquetes de un timeslot que este en veto temporal por silbidos */
+    /* Silenciar timeslots marcados por fallos repetidos mientras dure su veto corto */
     if (whistleBlockUntil[tn] > now) {
         statOtherTs++;
         return;
     }
 
-    /* Si el anclaje actual no tenia GSSI+ISSI numericos y llega otro timeslot con GSSI+ISSI validos, ceder el testigo */
-    if (lockedVoiceTn != 0 && tn != lockedVoiceTn && hasNumericGssiIssi && (lockedGssi == 0 || lockedIssi == 0)) {
+    /* Soltar ancla si el timeslot bloqueado lleva >= 1500 ms sin voz buena, pierde llamada o acumula badStreak >= 6 */
+    if (lockedVoiceTn != 0 && (!st.call || (now - lastGoodVoiceMs) >= 1500 || badStreak >= 6)) {
+        if (badStreak >= 6) {
+            whistleBlockUntil[lockedVoiceTn] = now + 1500;
+        }
         lockedVoiceTn = 0;
-        candVoiceTn = tn;
-        lockedGssi = 0;
-        lockedIssi = 0;
+        candVoiceTn = 0;
         goodStreak = 0;
+        badStreak = 0;
+    }
+
+    /* Si hay llamada activa en otro timeslot y el anclado no tiene llamada, ceder paso de inmediato */
+    if (lockedVoiceTn != 0 && tn != lockedVoiceTn && st.call && goodStreak >= 2) {
+        lockedVoiceTn = tn;
+        candVoiceTn = tn;
         badStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
     }
 
-    /* Mantener el anclaje estable: liberar solo tras >= 3500 ms sin voz buena o >= 10 fallos seguidos */
-    if (lockedVoiceTn != 0 && ((now - lastGoodVoiceMs) >= 3500 || badStreak >= 10)) {
-        if (badStreak >= 10) {
-            whistleBlockUntil[lockedVoiceTn] = now + 3500;
-        }
-        lockedVoiceTn = 0;
-        candVoiceTn = 0;
-        lockedGssi = 0;
-        lockedIssi = 0;
-        goodStreak = 0;
-        badStreak = 0;
-    }
-
-    /* Descartar estrictamente cualquier paquete de otro timeslot mientras lockedVoiceTn este anclado */
+    /* Silenciar estrictamente cualquier otro timeslot mientras haya uno anclado */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
         statOtherTs++;
         return;
     }
 
-    /* Si aun no hay anclaje y cambia el timeslot candidato, limpiar racha y cola sin saturar el decodificador */
+    /* Si cambia el timeslot candidato antes de anclar, limpiar racha y cola */
     if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
         candVoiceTn = tn;
         goodStreak = 0;
@@ -284,34 +273,23 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
-        return;
     }
     if (lockedVoiceTn == 0 && candVoiceTn == 0) {
         candVoiceTn = tn;
     }
 
     if (t->encrypted || t->circuit_type != 0) {
-        whistleBlockUntil[tn] = now + 3500;
-        if (lockedVoiceTn == tn) { lockedVoiceTn = 0; lockedGssi = 0; lockedIssi = 0; }
+        whistleBlockUntil[tn] = now + 1500;
+        if (lockedVoiceTn == tn) lockedVoiceTn = 0;
         if (candVoiceTn == tn) candVoiceTn = 0;
         goodStreak = 0;
         badStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
         return;
     }
 
-    /* Exigir GSSI + ISSI numericos (o llamada activa con destino) */
-    if (!hasNumericGssiIssi && (!st.call || st.callDst == 0)) {
-        return;
-    }
-
-    /* Anclar lockedVoiceTn tras racha limpia estable (goodStreak >= 3) y guardar GSSI + ISSI */
-    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 3) {
+    /* Liberar voz cuando hay llamada activa (st.call) y tramas limpias (goodStreak >= 2) */
+    if (lockedVoiceTn == 0 && st.call && tn == candVoiceTn && goodStreak >= 2) {
         lockedVoiceTn = tn;
-        lockedGssi = (uint32_t)st.callDst;
-        lockedIssi = (uint32_t)t->talker_ssi;
         badStreak = 0;
         tsBadCount[tn] = 0;
     }
@@ -323,6 +301,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
         goodStreak = 0;
+        tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
@@ -345,6 +324,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             tsBadCount[tn]++;
             tsBadCount[tn]++;
             tsBadCount[tn]++;
+            tsBadCount[tn]++;
             badStreak++;
             statBad++;
             continue;
@@ -355,6 +335,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         queueCount++;
         statFrames++;
         goodStreak++;
+            tsBadCount[tn] = 0;
+            lastGoodVoiceMs = now;
             tsBadCount[tn] = 0;
             lastGoodVoiceMs = now;
             tsBadCount[tn] = 0;
