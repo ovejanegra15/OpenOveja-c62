@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -232,8 +232,26 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    if (callTn != 0 && (!st.call || st.callEncrypted
-                        || (now - lastCallFrameMs) >= CALL_IDLE_RESET_MS)) {
+    uint32_t dst = (st.callDst != 0) ? (uint32_t)st.callDst : 0;
+    uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
+                   : ((st.talker != 0) ? (uint32_t)st.talker : 0);
+
+    if (!st.call || st.callEncrypted || dst == 0 || src == 0) {
+        if (callTn != 0) {
+            callTn = 0;
+            activeGssi = 0;
+            activeIssi = 0;
+            goodStreak = 0;
+            badStreak = 0;
+            memset(&channelWs, 0, sizeof(channelWs));
+            flushQueue();
+        }
+        statOtherTs++;
+        return;
+    }
+
+    if (callTn != 0 && ((now - lastCallFrameMs) >= CALL_IDLE_RESET_MS
+                        || dst != activeGssi || src != activeIssi)) {
         callTn = 0;
         activeGssi = 0;
         activeIssi = 0;
@@ -241,15 +259,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         badStreak = 0;
         memset(&channelWs, 0, sizeof(channelWs));
         flushQueue();
-    }
-
-    uint32_t dst = (st.callDst != 0) ? (uint32_t)st.callDst : 0;
-    uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
-                   : ((st.talker != 0) ? (uint32_t)st.talker : 0);
-
-    if (!st.call || st.callEncrypted || dst == 0 || src == 0) {
-        statOtherTs++;
-        return;
     }
 
     if (callTn == 0) {
@@ -267,11 +276,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    if (dst != activeGssi || src != activeIssi) {
-        statOtherTs++;
-        return;
-    }
-
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
@@ -280,6 +284,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         statBad += badInPair;
         badStreak += badInPair;
         goodStreak = 0;
+        memset(&channelWs, 0, sizeof(channelWs));
         if (badStreak >= MAX_BAD_STREAK) {
             flushQueue();
         }
