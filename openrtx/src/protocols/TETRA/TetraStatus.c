@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -171,21 +171,28 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
+            if (t->encrypted || t->circuit_type != 0) {
+                break;
+            }
             uint32_t prevTalker = status.talker;
             uint32_t activeTalker = (t->talker_ssi != 0) ? t->talker_ssi : status.talker;
-            if (t->talker_ssi != 0)
+            if (t->talker_ssi != 0 && (!status.call || prevTalker == 0 || t->talker_ssi == prevTalker)) {
                 status.talker = t->talker_ssi;
-            if (t->encrypted) {
-                status.callEncrypted = true;
-            } else if (t->circuit_type == 0 && t->talker_ssi != 0 && (prevTalker == 0 || t->talker_ssi != prevTalker)) {
+                activeTalker = t->talker_ssi;
+            }
+            if (t->talker_ssi != 0 && (prevTalker == 0 || t->talker_ssi != prevTalker)) {
                 status.callEncrypted = false;
             }
-            if (!status.call)
+            if (!status.call && status.callDst != 0 && t->talker_ssi != 0) {
                 status.callId = t->call_id;
-            status.call = true;
-            lastCall = getTick();
-            if (!t->encrypted && t->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && activeTalker != 0)
-                lastVoice = lastCall;
+                status.call = true;
+            }
+            if (status.call) {
+                lastCall = getTick();
+                if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0 && t->talker_ssi != 0) {
+                    lastVoice = lastCall;
+                }
+            }
             break;
         }
 
