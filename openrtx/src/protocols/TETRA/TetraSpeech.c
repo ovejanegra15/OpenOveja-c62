@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,11 +19,13 @@
 #include "core/audio_stream.h"
 #include "interfaces/delays.h"
 
-#define QUEUE_FRAMES 16     /* 480 ms */
-#define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
-#define SILENCE_FRAMES 60   /* About one second of 30 ms frames */
+#define QUEUE_FRAMES 16        /* 480 ms */
+#define PREBUFFER_FRAMES 5     /* 150 ms */
+#define SILENCE_FRAMES 40      /* ~1.2 s of 30 ms frames */
 #define THREAD_STACK 4096
-#define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
+#define CALL_IDLE_RESET_MS 900
+#define MIN_GOOD_STREAK 2      /* Require consecutive clean frames to avoid squelch chirps */
+#define MAX_BAD_STREAK 6       /* Flush queue on sustained bad frames (whistles/noise) */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -37,18 +39,20 @@ static unsigned queueHead;
 static unsigned queueCount;
 
 static struct tetra_speech_ws channelWs; /* rtx thread only */
-static volatile uint32_t statFrames;     /* Speech frames decoded */
-static volatile uint32_t statBad;        /* Of which failed the CRC (BFI) */
-static volatile uint32_t statOtherTs;    /* Slots ignored: other timeslot */
+static volatile uint32_t statFrames;     /* Speech frames queued/decoded */
+static volatile uint32_t statBad;        /* Bad frames (BFI) */
+static volatile uint32_t statOtherTs;    /* Slots ignored: other timeslot or non-call */
+
 /* Playback statistics, playback thread only */
-static volatile uint32_t playFrames;   /* Frames played */
-static volatile uint32_t playBursts;   /* Playback bursts begun */
-static volatile uint32_t playStreams;  /* Output streams started and synced */
-static volatile uint32_t playBusy;     /* Speaker path refused */
-static volatile uint32_t playNoStream; /* Output stream did not start */
-static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
+static volatile uint32_t playFrames;
+static volatile uint32_t playBursts;
+static volatile uint32_t playStreams;
+static volatile uint32_t playBusy;
+static volatile uint32_t playNoStream;
+static volatile uint32_t playNoBuffer;
+
 static long long tsLast[5]; /* rtx thread only, per timeslot 1..4 (ms) */
-static oa_dec_t decoder;               /* Playback thread only */
+static oa_dec_t decoder;    /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
 
 static pthread_t thread;
@@ -56,9 +60,22 @@ static pthread_attr_t attr;
 static volatile bool running;
 static volatile bool stopRequest;
 
+static void flushQueueLocked(void)
+{
+    queueHead = 0;
+    queueCount = 0;
+}
+
+static void flushQueue(void)
+{
+    pthread_mutex_lock(&queueMutex);
+    flushQueueLocked();
+    pthread_mutex_unlock(&queueMutex);
+}
+
 static unsigned queued(void)
 {
-        pthread_mutex_lock(&queueMutex);
+    pthread_mutex_lock(&queueMutex);
     unsigned n = queueCount;
     pthread_mutex_unlock(&queueMutex);
     return n;
@@ -67,7 +84,7 @@ static unsigned queued(void)
 static bool pop(struct frame *f)
 {
     bool ok = false;
-        pthread_mutex_lock(&queueMutex);
+    pthread_mutex_lock(&queueMutex);
     if (queueCount > 0) {
         *f = queue[queueHead];
         queueHead = (queueHead + 1) % QUEUE_FRAMES;
@@ -79,7 +96,7 @@ static bool pop(struct frame *f)
 }
 
 /**
- * Play queued speech until a second of silence, then release the speaker.
+ * Play queued speech until silence or path loss, then release the speaker.
  */
 static void playBurst(void)
 {
@@ -102,7 +119,6 @@ static void playBurst(void)
         return;
     }
 
-    memset(&channelWs, 0, sizeof(channelWs));
     memset(&decoder, 0, sizeof(decoder));
     oa_dec_init(&decoder, &oa_tables_tetra);
     outputStream_sync(stream, false);
@@ -154,9 +170,7 @@ void tetraSpeech_start(void)
     if (running)
         return;
 
-    pthread_mutex_lock(&queueMutex);
-    queueHead = queueCount = 0;
-    pthread_mutex_unlock(&queueMutex);
+    flushQueue();
     memset(tsLast, 0, sizeof(tsLast));
     stopRequest = false;
 
@@ -184,6 +198,7 @@ void tetraSpeech_stop(void)
     stopRequest = true;
     pthread_join(thread, NULL);
     running = false;
+    flushQueue();
 #ifdef __ZEPHYR__
     void *stack;
     size_t size;
@@ -194,10 +209,19 @@ void tetraSpeech_stop(void)
 
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
-    if (!running || t->encrypted || t->circuit_type != 0) {
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
+    if (!running || t == NULL)
+        return;
+
+    static uint8_t callTn = 0;
+    static uint32_t activeGssi = 0;
+    static uint32_t activeIssi = 0;
+    static long long lastCallFrameMs = 0;
+    static int goodStreak = 0;
+    static int badStreak = 0;
+    long long now = getTick();
+
+    if (t->encrypted || t->circuit_type != 0) {
+        flushQueue();
         return;
     }
 
@@ -205,116 +229,99 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (tn < 1 || tn > 4)
         return;
 
-    static uint8_t lastTn = 0;
-    static uint8_t callTn = 0;
-    static uint32_t activeGssi = 0;
-    static uint32_t activeIssi = 0;
-    static long long lastCallFrameMs = 0;
-    static int goodStreak = 0;
-    static int badStreak = 0;
-    static int tsBadCount[5] = {0};
-    static long long lastGoodVoiceMs = 0;
-    long long now = getTick();
-
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Si termina la llamada (!st.call) o pasan >= 900 ms sin tramas de la llamada activa, resetear para la siguiente Call */
-    if (callTn != 0 && (!st.call || (now - lastCallFrameMs) >= 900)) {
+    /* Reset call lock if call ended or active timeslot went silent */
+    if (callTn != 0 && (!st.call || st.callEncrypted
+                        || (now - lastCallFrameMs) >= CALL_IDLE_RESET_MS)) {
         callTn = 0;
         activeGssi = 0;
         activeIssi = 0;
         goodStreak = 0;
         badStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
+        memset(&channelWs, 0, sizeof(channelWs));
+        flushQueue();
     }
 
-    /* Sin llamada activa (st.call == false), no dejar pasar audio de silbidos/interferencias */
-    if (!st.call) {
-        return;
-    }
+    /* Require an active clear call with at least one valid SSI/GSSI */
+    uint32_t dst = (st.callDst != 0) ? (uint32_t)st.callDst : 0;
+    uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
+                   : ((st.talker != 0) ? (uint32_t)st.talker : 0);
 
-    /* Descartar cifrados o circuitos no de voz */
-    if (t->encrypted || t->circuit_type != 0) {
+    if (!st.call || st.callEncrypted || (dst == 0 && src == 0)) {
         statOtherTs++;
         return;
     }
 
-    /* Al saltar la Call, unir este timeslot (callTn) y guardar GSSI + ISSI */
+    /* Lock onto the timeslot of the valid call once */
     if (callTn == 0) {
         callTn = tn;
-        activeGssi = (uint32_t)st.callDst;
-        activeIssi = (uint32_t)t->talker_ssi;
+        activeGssi = dst;
+        activeIssi = src;
         goodStreak = 0;
         badStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-    } else if (activeGssi == 0 && st.callDst != 0) {
-        activeGssi = (uint32_t)st.callDst;
-    if (activeIssi == 0 && t->talker_ssi != 0) {
-            activeIssi = (uint32_t)t->talker_ssi;
-        }
+        memset(&channelWs, 0, sizeof(channelWs));
+        flushQueue();
+    } else {
+        if (activeGssi == 0 && dst != 0)
+            activeGssi = dst;
+        if (activeIssi == 0 && src != 0)
+            activeIssi = src;
     }
 
-    /* Anular estrictamente cualquier otro timeslot mientras dure la Call */
+    /* Strictly ignore any other timeslot while this call is active */
     if (tn != callTn) {
         statOtherTs++;
         return;
     }
 
-    /* Si ya hay GSSI o ISSI fijado para la Call y llega otro identificador distinto en el mismo TN, descartarlo */
-    if (activeGssi != 0 && st.callDst != 0 && (uint32_t)st.callDst != activeGssi) {
+    /* Reject conflicting GSSI or ISSI on the locked timeslot */
+    if (activeGssi != 0 && dst != 0 && dst != activeGssi) {
         statOtherTs++;
         return;
     }
-    if (activeIssi != 0 && t->talker_ssi != 0 && (uint32_t)t->talker_ssi != activeIssi) {
+    if (activeIssi != 0 && src != 0 && src != activeIssi) {
         statOtherTs++;
         return;
     }
 
     lastCallFrameMs = now;
-    lastTn = tn;
     tsLast[tn] = now;
+
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
+    /* Reject frames with BFI to prevent whistles/noise bursts */
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
+        uint8_t badInPair = (sp.bfi[0] != 0 ? 1 : 0) + (sp.bfi[1] != 0 ? 1 : 0);
+        statBad += badInPair;
+        badStreak += badInPair;
         goodStreak = 0;
-        tsBadCount[tn] += 2;
-        badStreak += 2;
-        statBad += 2;
+        if (badStreak >= MAX_BAD_STREAK) {
+            flushQueue();
+        }
+        return;
+    }
+
+    badStreak = 0;
+    goodStreak += 2;
+
+    if (goodStreak < MIN_GOOD_STREAK) {
         return;
     }
 
     pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
-        /* On overflow drop the oldest frame */
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
-        }
-        if (sp.bfi[i] != 0) {
-            goodStreak = 0;
-            tsBadCount[tn]++;
-            badStreak++;
-            statBad++;
-            continue;
         }
         struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
         memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
         f->bfi = 0;
         queueCount++;
         statFrames++;
-        goodStreak++;
-        tsBadCount[tn] = 0;
-        lastGoodVoiceMs = now;
-        badStreak = 0;
-        if (goodStreak >= 6) {
-            lastGoodVoiceMs = getTick();
-        }
     }
     pthread_mutex_unlock(&queueMutex);
 }
