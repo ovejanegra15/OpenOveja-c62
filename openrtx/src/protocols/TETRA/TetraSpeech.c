@@ -206,11 +206,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     static uint8_t lastTn = 0;
-    static uint8_t lockedVoiceTn = 0;
-    static uint8_t candVoiceTn = 0;
-    static long long lastGoodVoiceMs = 0;
-    static long long whistleBlockUntil[5] = {0};
-    static int tsBadCount[5] = {0};
+    static uint8_t callTn = 0;
+    static uint32_t activeGssi = 0;
+    static uint32_t activeIssi = 0;
+    static long long lastCallFrameMs = 0;
     static int goodStreak = 0;
     static int badStreak = 0;
     long long now = getTick();
@@ -218,82 +217,62 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Si un timeslot acumula varios fallos (tsBadCount >= 4), silenciarlo temporalmente 1500 ms */
-    if (tsBadCount[tn] >= 4) {
-        whistleBlockUntil[tn] = now + 1500;
-        tsBadCount[tn] = 0;
-        if (lockedVoiceTn == tn) {
-            lockedVoiceTn = 0;
-        }
-        if (candVoiceTn == tn) {
-            candVoiceTn = 0;
-        }
-        goodStreak = 0;
-        return;
-    }
-
-    /* Silenciar timeslots marcados por fallos repetidos mientras dure su veto corto */
-    if (whistleBlockUntil[tn] > now) {
-        statOtherTs++;
-        return;
-    }
-
-    /* Soltar ancla si el timeslot bloqueado lleva >= 1500 ms sin voz buena, pierde llamada o acumula badStreak >= 6 */
-    if (lockedVoiceTn != 0 && (!st.call || (now - lastGoodVoiceMs) >= 1500 || badStreak >= 6)) {
-        if (badStreak >= 6) {
-            whistleBlockUntil[lockedVoiceTn] = now + 1500;
-        }
-        lockedVoiceTn = 0;
-        candVoiceTn = 0;
-        goodStreak = 0;
-        badStreak = 0;
-    }
-
-    /* Si hay llamada activa en otro timeslot y el anclado no tiene llamada, ceder paso de inmediato */
-    if (lockedVoiceTn != 0 && tn != lockedVoiceTn && st.call && goodStreak >= 2) {
-        lockedVoiceTn = tn;
-        candVoiceTn = tn;
-        badStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-    }
-
-    /* Silenciar estrictamente cualquier otro timeslot mientras haya uno anclado */
-    if (lockedVoiceTn != 0 && tn != lockedVoiceTn) {
-        statOtherTs++;
-        return;
-    }
-
-    /* Si cambia el timeslot candidato antes de anclar, limpiar racha y cola */
-    if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
-        candVoiceTn = tn;
+    /* Si termina la llamada (!st.call) o pasan >= 900 ms sin tramas de la llamada activa, resetear para la siguiente Call */
+    if (callTn != 0 && (!st.call || (now - lastCallFrameMs) >= 900)) {
+        callTn = 0;
+        activeGssi = 0;
+        activeIssi = 0;
         goodStreak = 0;
         badStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
     }
-    if (lockedVoiceTn == 0 && candVoiceTn == 0) {
-        candVoiceTn = tn;
+
+    /* Sin llamada activa (st.call == false), no dejar pasar audio de silbidos/interferencias */
+    if (!st.call) {
+        return;
     }
 
+    /* Descartar cifrados o circuitos no de voz */
     if (t->encrypted || t->circuit_type != 0) {
-        whistleBlockUntil[tn] = now + 1500;
-        if (lockedVoiceTn == tn) lockedVoiceTn = 0;
-        if (candVoiceTn == tn) candVoiceTn = 0;
-        goodStreak = 0;
-        badStreak = 0;
+        statOtherTs++;
         return;
     }
 
-    /* Liberar voz cuando hay llamada activa (st.call) y tramas limpias (goodStreak >= 2) */
-    if (lockedVoiceTn == 0 && st.call && tn == candVoiceTn && goodStreak >= 2) {
-        lockedVoiceTn = tn;
+    /* Al saltar la Call, unir este timeslot (callTn) y guardar GSSI + ISSI */
+    if (callTn == 0) {
+        callTn = tn;
+        activeGssi = (uint32_t)st.callDst;
+        activeIssi = (uint32_t)t->talker_ssi;
+        goodStreak = 0;
         badStreak = 0;
-        tsBadCount[tn] = 0;
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+    } else if (activeGssi == 0 && st.callDst != 0) {
+        activeGssi = (uint32_t)st.callDst;
+    if (activeIssi == 0 && t->talker_ssi != 0) {
+            activeIssi = (uint32_t)t->talker_ssi;
+        }
+
+    /* Anular estrictamente cualquier otro timeslot mientras dure la Call */
+    if (tn != callTn) {
+        statOtherTs++;
+        return;
     }
 
+    /* Si ya hay GSSI o ISSI fijado para la Call y llega otro identificador distinto en el mismo TN, descartarlo */
+    if (activeGssi != 0 && st.callDst != 0 && (uint32_t)st.callDst != activeGssi) {
+        statOtherTs++;
+        return;
+    }
+    if (activeIssi != 0 && t->talker_ssi != 0 && (uint32_t)t->talker_ssi != activeIssi) {
+        statOtherTs++;
+        return;
+    }
+
+    lastCallFrameMs = now;
     lastTn = tn;
     tsLast[tn] = now;
     struct tetra_speech sp;
