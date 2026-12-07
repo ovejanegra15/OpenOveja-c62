@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -190,13 +190,6 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             if (status.call) {
                 lastCall = getTick();
                 if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0) {
-                    lastVoice = lastCall;
-                }
-            }
-            break;
-        }
-                lastCall = getTick();
-                if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0 && t->talker_ssi != 0) {
                     lastVoice = lastCall;
                 }
             }
