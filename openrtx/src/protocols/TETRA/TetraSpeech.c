@@ -21,11 +21,11 @@
 
 #define QUEUE_FRAMES 16        /* 480 ms */
 #define PREBUFFER_FRAMES 6     /* 180 ms */
-#define SILENCE_FRAMES 30      /* ~900 ms of 30 ms frames */
+#define SILENCE_FRAMES 20      /* ~600 ms of 30 ms frames */
 #define THREAD_STACK 4096
-#define CALL_IDLE_RESET_MS 900
-#define MIN_GOOD_STREAK 4      /* Require 4 clean frames (~120 ms) before audio */
-#define MAX_BAD_STREAK 4       /* Flush immediately on sustained bad frames */
+#define CALL_IDLE_RESET_MS 500 /* Fast release when voice/call stops */
+#define MIN_GOOD_STREAK 6      /* Require 6 clean frames (~180 ms) of Voice, call */
+#define MAX_BAD_STREAK 2       /* Flush immediately on bad frames to cut whistles */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -231,8 +231,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetraStatus st;
     tetra_getStatus(&st);
 
-    /* Reset call lock only when call ends or locked timeslot has no activity */
-    if (callTn != 0 && (!st.call || st.callEncrypted
+    /* Release lock if call/voice ends or no clean voice frame arrived recently */
+    if (callTn != 0 && (!st.call || !st.voice || st.callEncrypted
                         || (now - lastCallFrameMs) >= CALL_IDLE_RESET_MS)) {
         callTn = 0;
         activeGssi = 0;
@@ -247,13 +247,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
                    : ((st.talker != 0) ? (uint32_t)st.talker : 0);
 
-    /* Never start or accept audio without an active unencrypted call and valid ID */
-    if (!st.call || st.callEncrypted || (dst == 0 && src == 0)) {
+    /* Strictly require active unencrypted Voice, call with valid destination/talker */
+    if (!st.call || !st.voice || st.callEncrypted || dst == 0 || src == 0) {
         statOtherTs++;
         return;
     }
 
-    /* Lock onto the first valid call timeslot and hold it strictly */
+    /* Lock onto the timeslot of the confirmed Voice, call */
     if (callTn == 0) {
         callTn = tn;
         activeGssi = dst;
@@ -262,25 +262,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         badStreak = 0;
         memset(&channelWs, 0, sizeof(channelWs));
         flushQueue();
-    } else {
-        if (activeGssi == 0 && dst != 0)
-            activeGssi = dst;
-        if (activeIssi == 0 && src != 0)
-            activeIssi = src;
     }
 
-    /* Strictly drop any timeslot other than the locked call timeslot */
+    /* Strictly mute/drop every other timeslot while this call is active */
     if (tn != callTn) {
         statOtherTs++;
         return;
     }
 
-    /* Drop mismatched GSSI or ISSI on the locked timeslot */
-    if (activeGssi != 0 && dst != 0 && dst != activeGssi) {
-        statOtherTs++;
-        return;
-    }
-    if (activeIssi != 0 && src != 0 && src != activeIssi) {
+    /* Drop mismatched group or talker on the locked timeslot */
+    if (dst != activeGssi || src != activeIssi) {
         statOtherTs++;
         return;
     }
@@ -288,7 +279,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
-    /* Strictly reject any frame with BFI to prevent whistles/noise */
+    /* Cut immediately on any BFI frame so whistles never reach playback */
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
         uint8_t badInPair = (sp.bfi[0] != 0 ? 1 : 0) + (sp.bfi[1] != 0 ? 1 : 0);
         statBad += badInPair;
