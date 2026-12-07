@@ -222,9 +222,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     bool hasNumericGssiIssi = (st.callDst != 0 && t->talker_ssi != 0);
 
-    /* Si un timeslot acumula fallos (tsBadCount >= 1), vetarlo de inmediato 5000 ms y purgar audio */
-    if (tsBadCount[tn] >= 1) {
-        whistleBlockUntil[tn] = now + 5000;
+    /* Solo vetar un timeslot tras una acumulacion clara de fallos (tsBadCount >= 6) para evitar cortes en voz buena */
+    if (tsBadCount[tn] >= 6) {
+        whistleBlockUntil[tn] = now + 3500;
         tsBadCount[tn] = 0;
         if (lockedVoiceTn == tn) {
             lockedVoiceTn = 0;
@@ -235,38 +235,32 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             candVoiceTn = 0;
         }
         goodStreak = 0;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
         return;
     }
 
-    /* Anular radicalmente cualquier timeslot en veto por silbidos */
+    /* Descartar paquetes de un timeslot que este en veto temporal por silbidos */
     if (whistleBlockUntil[tn] > now) {
         statOtherTs++;
         return;
     }
 
-    /* Si el anclaje actual no tenia GSSI+ISSI numericos y entra un timeslot con GSSI+ISSI validos, tomarlo y purgar silbidos */
+    /* Si el anclaje actual no tenia GSSI+ISSI numericos y llega otro timeslot con GSSI+ISSI validos, ceder el testigo */
     if (lockedVoiceTn != 0 && tn != lockedVoiceTn && hasNumericGssiIssi && (lockedGssi == 0 || lockedIssi == 0)) {
-        whistleBlockUntil[lockedVoiceTn] = now + 5000;
         lockedVoiceTn = 0;
         candVoiceTn = tn;
+        lockedGssi = 0;
+        lockedIssi = 0;
         goodStreak = 0;
         badStreak = 0;
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
     }
 
-    /* Liberar el anclaje si el timeslot bloqueado lleva >= 2000 ms sin voz buena o acumula badStreak >= 3 */
-    if (lockedVoiceTn != 0 && ((now - lastGoodVoiceMs) >= 2000 || badStreak >= 3)) {
-        if (badStreak >= 3) {
-            whistleBlockUntil[lockedVoiceTn] = now + 5000;
+    /* Mantener el anclaje estable: liberar solo tras >= 3500 ms sin voz buena o >= 10 fallos seguidos */
+    if (lockedVoiceTn != 0 && ((now - lastGoodVoiceMs) >= 3500 || badStreak >= 10)) {
+        if (badStreak >= 10) {
+            whistleBlockUntil[lockedVoiceTn] = now + 3500;
         }
         lockedVoiceTn = 0;
         candVoiceTn = 0;
@@ -282,7 +276,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    /* Antes de anclar, si cambia el timeslot candidato, purgar cola y decodificador */
+    /* Si aun no hay anclaje y cambia el timeslot candidato, limpiar racha y cola sin saturar el decodificador */
     if (lockedVoiceTn == 0 && candVoiceTn != 0 && tn != candVoiceTn) {
         candVoiceTn = tn;
         goodStreak = 0;
@@ -290,8 +284,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
         return;
     }
     if (lockedVoiceTn == 0 && candVoiceTn == 0) {
@@ -299,7 +291,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     }
 
     if (t->encrypted || t->circuit_type != 0) {
-        whistleBlockUntil[tn] = now + 5000;
+        whistleBlockUntil[tn] = now + 3500;
         if (lockedVoiceTn == tn) { lockedVoiceTn = 0; lockedGssi = 0; lockedIssi = 0; }
         if (candVoiceTn == tn) candVoiceTn = 0;
         goodStreak = 0;
@@ -307,18 +299,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         pthread_mutex_lock(&queueMutex);
         queueHead = queueCount = 0;
         pthread_mutex_unlock(&queueMutex);
-        memset(&channelWs, 0, sizeof(channelWs));
-        oa_dec_init(&decoder, &oa_tables_tetra);
         return;
     }
 
-    /* Exigir GSSI + ISSI numericos (o llamada activa con destino) para evitar que trafico sin ID entre como voz */
+    /* Exigir GSSI + ISSI numericos (o llamada activa con destino) */
     if (!hasNumericGssiIssi && (!st.call || st.callDst == 0)) {
         return;
     }
 
-    /* Anclar lockedVoiceTn en cuanto haya racha limpia (goodStreak >= 2) y registrar GSSI + ISSI */
-    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 2) {
+    /* Anclar lockedVoiceTn tras racha limpia estable (goodStreak >= 3) y guardar GSSI + ISSI */
+    if (lockedVoiceTn == 0 && tn == candVoiceTn && goodStreak >= 3) {
         lockedVoiceTn = tn;
         lockedGssi = (uint32_t)st.callDst;
         lockedIssi = (uint32_t)t->talker_ssi;
@@ -333,6 +323,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
         goodStreak = 0;
+        tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
         tsBadCount[tn] += 2;
@@ -353,6 +344,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             tsBadCount[tn]++;
             tsBadCount[tn]++;
             tsBadCount[tn]++;
+            tsBadCount[tn]++;
             badStreak++;
             statBad++;
             continue;
@@ -363,6 +355,8 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         queueCount++;
         statFrames++;
         goodStreak++;
+            tsBadCount[tn] = 0;
+            lastGoodVoiceMs = now;
             tsBadCount[tn] = 0;
             tsBadCount[tn] = 0;
             tsBadCount[tn] = 0;
