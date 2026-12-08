@@ -66,27 +66,33 @@ static void updateSlots(const struct tetra_call *c)
 }
 
 /**
- * May the speech of this timeslot be played? TMO: only if the signalling
- * assigned a call to it and did not flag it as encrypted. DMO: as before.
+ * May the speech of this timeslot be played? DMO: as before. TMO: not if the
+ * signalling or the traffic flagged the slot as encrypted, and only if the
+ * slot's call is identified: by the signalling (timeslots of a call event), or
+ * by the traffic itself (libtetra gives it a talker or a call identifier).
+ * Slots of calls whose signalling cannot be read come without either.
  * Called by TetraSpeech.c, outside the status lock.
  */
-bool tetraStatus_clearSlot(uint8_t tn)
+bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId)
 {
     bool ok = false;
 
     pthread_mutex_lock(&statusMutex);
+    long long now = getTick();
     if (status.dmo) {
         ok = status.call && !status.callEncrypted && status.callDst != 0
           && status.talker != 0;
     } else if (tn >= 1 && tn <= 4) {
         struct slotInfo *sl = &slots[tn - 1];
-        long long now = getTick();
         if (sl->known && now - sl->last > CALL_TIMEOUT_MS)
             memset(sl, 0, sizeof(*sl));
-        ok = sl->known && !sl->encrypted;
+        bool identified = sl->known || talker != 0 || callId != 0;
+        ok = identified && !sl->encrypted;
         if (ok)
             sl->last = now;
     }
+    if (ok)
+        lastVoice = now; /* Clear speech is being played */
     pthread_mutex_unlock(&statusMutex);
     return ok;
 }
@@ -96,7 +102,7 @@ void tetra_getStatus(struct tetraStatus *out)
     pthread_mutex_lock(&statusMutex);
     long long now = getTick();
     status.call = status.call && (now - lastCall < CALL_TIMEOUT_MS);
-    status.voice = status.call && (status.callDst != 0) && (status.talker != 0) && !status.callEncrypted && (now - lastVoice < VOICE_TIMEOUT_MS);
+    status.voice = status.call && (now - lastVoice < VOICE_TIMEOUT_MS);
     *out = status;
     pthread_mutex_unlock(&statusMutex);
 }
@@ -254,9 +260,6 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             }
             if (status.call) {
                 lastCall = getTick();
-                if (!status.callEncrypted && status.callDst != 0 && activeTalker != 0) {
-                    lastVoice = lastCall;
-                }
             }
             break;
         }

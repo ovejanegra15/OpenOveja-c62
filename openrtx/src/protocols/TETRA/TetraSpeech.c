@@ -8,7 +8,7 @@
 #include "protocols/TETRA/TetraStatus.h"
 
 /* Defined in TetraStatus.c: may this timeslot's speech be played? */
-bool tetraStatus_clearSlot(uint8_t tn);
+bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId);
 
 #ifdef CONFIG_TETRA_SPEECH
 
@@ -251,7 +251,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     /* Only audio of calls that the signalling marks as clear */
 #if !TETRA_FORCE_TN
-    if (!tetraStatus_clearSlot(tn)) {
+    if (!tetraStatus_clearSlot(tn, t->talker_ssi, t->call_id)) {
         statOtherTs++;
         return;
     }
