@@ -34,6 +34,38 @@ struct slotInfo {
 };
 static struct slotInfo slots[4]; /* Timeslots 1..4, under statusMutex */
 
+/* Diagnostics: traffic slots seen per timeslot, by libtetra's encrypted flag,
+ * and slots refused by tetraStatus_clearSlot(). Under statusMutex. */
+static uint32_t dbgClear[4], dbgEnc[4], dbgRefused;
+
+/**
+ * Diagnostic text for the screen. page 0: clear traffic per timeslot, 1:
+ * traffic flagged encrypted per timeslot, 2: refused slots, speech frames
+ * queued / bad, frames played.
+ */
+void tetraStatus_debug(char *buf, size_t len, unsigned page)
+{
+    uint32_t frames, bad, otherTs, played, busy, noStream, noBuffer, bursts,
+        streams;
+
+    tetraSpeech_stats(&frames, &bad, &otherTs);
+    tetraSpeech_playStats(&played, &busy, &noStream, &noBuffer, &bursts,
+                          &streams);
+    pthread_mutex_lock(&statusMutex);
+    if (page == 0)
+        snprintf(buf, len, "c %u %u %u %u", (unsigned)dbgClear[0],
+                 (unsigned)dbgClear[1], (unsigned)dbgClear[2],
+                 (unsigned)dbgClear[3]);
+    else if (page == 1)
+        snprintf(buf, len, "e %u %u %u %u", (unsigned)dbgEnc[0],
+                 (unsigned)dbgEnc[1], (unsigned)dbgEnc[2],
+                 (unsigned)dbgEnc[3]);
+    else
+        snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
+                 (unsigned)frames, (unsigned)bad, (unsigned)played);
+    pthread_mutex_unlock(&statusMutex);
+}
+
 static void updateSlots(const struct tetra_call *c)
 {
     long long now = getTick();
@@ -93,6 +125,8 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId)
     }
     if (ok)
         lastVoice = now; /* Clear speech is being played */
+    else
+        dbgRefused++;
     pthread_mutex_unlock(&statusMutex);
     return ok;
 }
@@ -242,6 +276,12 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
+            if (t->time.tn >= 1 && t->time.tn <= 4) {
+                if (t->encrypted)
+                    dbgEnc[t->time.tn - 1]++;
+                else
+                    dbgClear[t->time.tn - 1]++;
+            }
             if (t->encrypted && !dmo && t->time.tn >= 1 && t->time.tn <= 4
                 && slots[t->time.tn - 1].known)
                 slots[t->time.tn - 1].encrypted = true;
@@ -279,6 +319,9 @@ void tetraStatus_reset(void)
     pthread_mutex_lock(&statusMutex);
     memset(&status, 0, sizeof(status));
     memset(slots, 0, sizeof(slots));
+    memset(dbgClear, 0, sizeof(dbgClear));
+    memset(dbgEnc, 0, sizeof(dbgEnc));
+    dbgRefused = 0;
     pthread_mutex_unlock(&statusMutex);
 }
 

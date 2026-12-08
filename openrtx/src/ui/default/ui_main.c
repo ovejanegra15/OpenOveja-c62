@@ -101,6 +101,8 @@ static void _ui_formatDmo(char *buf, size_t len, const struct tetraStatus *ts)
  * TETRA cell or call information, from line 1 to line 4 during a call,
  * on line 2 otherwise.
  */
+void tetraStatus_debug(char *buf, size_t len, unsigned page);
+
 static void _ui_drawTetraInfo(void)
 {
     struct tetraStatus ts;
@@ -144,11 +146,11 @@ static void _ui_drawTetraInfo(void)
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else {
             const char *voice = ts.voice ? "Voice" : "Idle";
-            snprintf(a, sizeof(a), "%s, call %u", voice, ts.callId);
-            const char *state[] = { a, voice };
-            _ui_printFit(layout.line4_pos, layout.line4_font, pad,
-                         ts.callId != 0 ? state : state + 1,
-                         ts.callId != 0 ? 2 : 1);
+            /* TETRA diagnostics (temporary): changes every 2.5 s */
+            tetraStatus_debug(a, sizeof(a), (unsigned)((getTick() / 2500) % 3));
+            snprintf(b, sizeof(b), "%s", voice);
+            const char *state[] = { a, b };
+            _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 2);
         }
         return;
     }
