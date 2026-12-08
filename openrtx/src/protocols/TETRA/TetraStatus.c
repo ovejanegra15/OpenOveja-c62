@@ -21,6 +21,41 @@ static struct tetraStatus status; /* Under statusMutex */
 static long long lastCall;        /* Tick of the last call activity */
 static long long lastVoice;       /* Tick of the last traffic slot */
 
+/* Per call_id state, so that simultaneous calls do not overwrite each other */
+#define MAX_CALLS 8
+struct callInfo {
+    bool used, encrypted;
+    uint32_t id, dst, src;
+    uint8_t tn;
+    long long last;
+};
+static struct callInfo calls[MAX_CALLS]; /* Under statusMutex */
+
+static struct callInfo *findCall(uint32_t id, bool create)
+{
+    long long now = getTick();
+    struct callInfo *freeSlot = NULL, *oldest = NULL;
+    for (int i = 0; i < MAX_CALLS; i++) {
+        struct callInfo *c = &calls[i];
+        if (c->used && now - c->last > CALL_TIMEOUT_MS)
+            c->used = false;
+        if (c->used && c->id == id)
+            return c;
+        if (!c->used && freeSlot == NULL)
+            freeSlot = c;
+        if (c->used && (oldest == NULL || c->last < oldest->last))
+            oldest = c;
+    }
+    if (!create)
+        return NULL;
+    struct callInfo *c = freeSlot ? freeSlot : oldest;
+    memset(c, 0, sizeof(*c));
+    c->used = true;
+    c->id = id;
+    c->last = now;
+    return c;
+}
+
 void tetra_getStatus(struct tetraStatus *out)
 {
     pthread_mutex_lock(&statusMutex);
@@ -29,6 +64,31 @@ void tetra_getStatus(struct tetraStatus *out)
     status.voice = status.call && (status.callDst != 0) && (status.talker != 0) && !status.callEncrypted && (now - lastVoice < VOICE_TIMEOUT_MS);
     *out = status;
     pthread_mutex_unlock(&statusMutex);
+}
+
+/**
+ * Is this call clear (not encrypted, by signalling) on this timeslot?
+ * Called by TetraSpeech.c, outside the status lock.
+ */
+bool tetraStatus_clearCall(uint32_t callId, uint8_t tn,
+                           uint32_t *dst, uint32_t *src)
+{
+    pthread_mutex_lock(&statusMutex);
+    struct callInfo *c = findCall(callId, false);
+    bool ok = c != NULL && !c->encrypted && c->dst != 0;
+    if (ok) {
+        if (c->tn == 0)
+            c->tn = tn; /* A call_id lives on one timeslot */
+        else if (c->tn != tn)
+            ok = false;
+    }
+    if (ok) {
+        *dst = c->dst;
+        *src = c->src;
+        c->last = getTick();
+    }
+    pthread_mutex_unlock(&statusMutex);
+    return ok;
 }
 
 /**
@@ -75,6 +135,20 @@ static void onSds(const struct tetra_sds *s)
 
 static void onCall(const struct tetra_call *c)
 {
+    if (c->what == TETRA_CALL_RELEASE) {
+        struct callInfo *ci = findCall(c->call_id, false);
+        if (ci != NULL)
+            ci->used = false;
+    } else {
+        struct callInfo *ci = findCall(c->call_id, true);
+        ci->encrypted |= c->encrypted; /* Sticky: never cleared */
+        if (c->dst_ssi != 0)
+            ci->dst = c->dst_ssi;
+        if (c->src_ssi != 0)
+            ci->src = c->src_ssi;
+        ci->last = getTick();
+    }
+
     switch (c->what) {
         case TETRA_CALL_RELEASE:
             status.call = false;
@@ -110,18 +184,11 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 {
     (void)user;
 
-    /* Speech first, outside the status lock */
-    if (ev->type == TETRA_EV_TRAFFIC) {
-        pthread_mutex_lock(&statusMutex);
-        const struct tetra_traffic *tr = &ev->u.traffic;
-        uint32_t tk = (tr->talker_ssi != 0) ? tr->talker_ssi : status.talker;
-        if (!tr->encrypted && tr->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && tk != 0) {
-            struct tetra_traffic copy = *tr;
-            pthread_mutex_unlock(&statusMutex);
-            tetraSpeech_traffic(&copy);
-        } else {
-            pthread_mutex_unlock(&statusMutex);
-        }
+    /* Speech first, outside the status lock; it decides by call_id */
+    if (ev->type == TETRA_EV_TRAFFIC && !ev->u.traffic.encrypted
+        && ev->u.traffic.circuit_type == 0) {
+        struct tetra_traffic copy = ev->u.traffic;
+        tetraSpeech_traffic(&copy);
     }
 
     const bool dmo = ev->mode == TETRA_MODE_DMO;
@@ -180,9 +247,6 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
                 status.talker = t->talker_ssi;
                 activeTalker = t->talker_ssi;
             }
-            if (t->talker_ssi != 0 && (prevTalker == 0 || t->talker_ssi != prevTalker)) {
-                status.callEncrypted = false;
-            }
             if (!status.call && status.callDst != 0 && activeTalker != 0) {
                 status.callId = t->call_id;
                 status.call = true;
@@ -210,6 +274,7 @@ void tetraStatus_reset(void)
 {
     pthread_mutex_lock(&statusMutex);
     memset(&status, 0, sizeof(status));
+    memset(calls, 0, sizeof(calls));
     pthread_mutex_unlock(&statusMutex);
 }
 

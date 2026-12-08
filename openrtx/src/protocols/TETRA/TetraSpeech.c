@@ -7,6 +7,10 @@
 #include "protocols/TETRA/TetraSpeech.h"
 #include "protocols/TETRA/TetraStatus.h"
 
+/* Defined in TetraStatus.c */
+bool tetraStatus_clearCall(uint32_t callId, uint8_t tn, uint32_t *dst,
+                           uint32_t *src);
+
 #ifdef CONFIG_TETRA_SPEECH
 
 #include <pthread.h>
@@ -24,8 +28,8 @@
 #define SILENCE_FRAMES 15      /* ~450 ms of 30 ms frames */
 #define THREAD_STACK 4096
 #define CALL_IDLE_RESET_MS 900
-#define MIN_GOOD_STREAK 6      /* Require 6 clean frames (~180 ms) */
-#define MAX_BAD_STREAK 2       /* Flush queue on 2 bad frames */
+#define MIN_GOOD_STREAK 2      /* a pair of frames */
+#define MAX_BAD_STREAK 6       /* ~180 ms in a row: flush */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -135,11 +139,7 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            if (f.bfi) {
-                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            } else {
-                oa_dec_frame(&decoder, f.bits, f.bfi, out);
-            }
+            oa_dec_frame(&decoder, f.bits, f.bfi, out);
             playFrames++;
             silence = 0;
         } else {
@@ -213,101 +213,75 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     static uint8_t callTn = 0;
-    static uint32_t activeGssi = 0;
-    static uint32_t activeIssi = 0;
+    static uint32_t activeCallId = 0;
     static long long lastCallFrameMs = 0;
-    static int goodStreak = 0;
-    static int badStreak = 0;
+    static int goodStreak = 0, badStreak = 0;
     long long now = getTick();
 
     if (t->encrypted || t->circuit_type != 0) {
         statOtherTs++;
         return;
     }
-
     uint8_t tn = t->time.tn;
     if (tn < 1 || tn > 4)
         return;
 
-    struct tetraStatus st;
-    tetra_getStatus(&st);
+    /* Release the lock if the call has been silent for a while */
+    if (callTn != 0 && now - lastCallFrameMs >= CALL_IDLE_RESET_MS) {
+        callTn = 0;
+        flushQueue();
+    }
 
-    uint32_t dst = (st.callDst != 0) ? (uint32_t)st.callDst : 0;
-    uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
-                   : ((st.talker != 0) ? (uint32_t)st.talker : 0);
-
-    if (!st.call || st.callEncrypted || dst == 0 || src == 0) {
-        if (callTn != 0) {
-            callTn = 0;
-            activeGssi = 0;
-            activeIssi = 0;
-            goodStreak = 0;
-            badStreak = 0;
-            memset(&channelWs, 0, sizeof(channelWs));
-            flushQueue();
-        }
+    /* While a call is locked, other slots/calls are ignored untouched */
+    if (callTn != 0 && (tn != callTn || t->call_id != activeCallId)) {
         statOtherTs++;
         return;
     }
 
-    if (callTn != 0 && ((now - lastCallFrameMs) >= CALL_IDLE_RESET_MS
-                        || dst != activeGssi || src != activeIssi)) {
-        callTn = 0;
-        activeGssi = 0;
-        activeIssi = 0;
-        goodStreak = 0;
-        badStreak = 0;
-        memset(&channelWs, 0, sizeof(channelWs));
-        flushQueue();
+    /* Only audio of calls that the signalling marks as clear */
+    uint32_t dst, src;
+    if (!tetraStatus_clearCall(t->call_id, tn, &dst, &src)) {
+        statOtherTs++;
+        return;
     }
 
     if (callTn == 0) {
         callTn = tn;
-        activeGssi = dst;
-        activeIssi = src;
-        goodStreak = 0;
-        badStreak = 0;
+        activeCallId = t->call_id;
+        goodStreak = badStreak = 0;
         memset(&channelWs, 0, sizeof(channelWs));
         flushQueue();
     }
-
-    if (tn != callTn) {
-        statOtherTs++;
-        return;
-    }
+    lastCallFrameMs = now;
+    tsLast[tn] = now;
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
-    if (sp.bfi[0] != 0 || sp.bfi[1] != 0) {
-        uint8_t badInPair = (sp.bfi[0] != 0 ? 1 : 0) + (sp.bfi[1] != 0 ? 1 : 0);
-        statBad += badInPair;
-        badStreak += badInPair;
-        goodStreak = 0;
-        memset(&channelWs, 0, sizeof(channelWs));
-        if (badStreak >= MAX_BAD_STREAK) {
-            flushQueue();
-        }
-        return;
-    }
-
-    lastCallFrameMs = now;
-    tsLast[tn] = now;
-    badStreak = 0;
-    goodStreak += 2;
-
-    if (goodStreak < MIN_GOOD_STREAK)
-        return;
-
     pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
+        bool bad = sp.bfi[i] != 0;
+        if (bad) {
+            statBad++;
+            badStreak++;
+            goodStreak = 0;
+        } else {
+            badStreak = 0;
+            goodStreak++;
+        }
+        if (badStreak >= MAX_BAD_STREAK) {
+            flushQueueLocked();
+            continue;
+        }
+        if (!bad && goodStreak < MIN_GOOD_STREAK && queueCount == 0)
+            continue;
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
-        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
-        memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
-        f->bfi = 0;
+        struct frame *fr = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
+        memcpy(fr->bits, sp.bits[i], OA_FRAME_BITS);
+        fr->bfi = bad;
         queueCount++;
         statFrames++;
     }
