@@ -121,9 +121,7 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId)
         struct slotInfo *sl = &slots[tn - 1];
         if (sl->known && now - sl->last > CALL_TIMEOUT_MS)
             memset(sl, 0, sizeof(*sl));
-        bool identified = sl->known || talker != 0 || callId != 0
-                       || (status.call && (status.talker != 0 || status.callDst != 0));
-        ok = identified && !sl->encrypted;
+        ok = !sl->encrypted;
         if (ok)
             sl->last = now;
     }
