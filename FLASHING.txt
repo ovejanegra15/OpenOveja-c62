@@ -1,0 +1,17 @@
+OpenRTX for the Retevis C62, branch main, commit fb16259c2f4a0075b23634fc953c221c1ec5c6c9
+
+Flash with cskburn (https://github.com/LISTENAI/cskburn/releases)
+over the Kenwood programming cable. Burn mode: radio off, hold the
+lower side key, power on, release the key; the screen stays dark.
+Do not press PTT while flashing. Back up the radio's own flash
+first (it is per unit), see scripts/c62/README.md:
+
+  cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin
+
+Then, in burn mode again:
+
+  cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all \
+      0x100000 dsp_firmware.bin \
+      0x000000 zephyr.bin
+
+Power the radio off and on normally afterwards.

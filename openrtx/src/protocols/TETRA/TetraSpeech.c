@@ -33,7 +33,7 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId);
  */
 #define TETRA_FORCE_TN 0
 
-#define MIN_GOOD_STREAK 4      /* require a steadier run of good frames */
+#define MIN_GOOD_STREAK 2      /* a pair of frames */
 #define MAX_BAD_STREAK 6       /* ~180 ms in a row: flush */
 
 struct frame {
@@ -51,7 +51,6 @@ static struct tetra_speech_ws channelWs; /* rtx thread only */
 static volatile uint32_t statFrames;     /* Speech frames queued/decoded */
 static volatile uint32_t statBad;        /* Bad frames (BFI) */
 static volatile uint32_t statOtherTs;    /* Slots ignored: other timeslot or mismatch */
-static volatile uint32_t statStolenU;    /* Traffic slots with TETRA_HALF_STOLEN_U */
 
 /* Playback statistics, playback thread only */
 static volatile uint32_t playFrames;
@@ -227,10 +226,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         statOtherTs++;
         return;
     }
-    if (t->half[0] == TETRA_HALF_STOLEN_U || t->half[1] == TETRA_HALF_STOLEN_U) {
-        statStolenU++;
-        return;
-    }
     uint8_t tn = t->time.tn;
     if (tn < 1 || tn > 4)
         return;
@@ -289,9 +284,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             flushQueueLocked();
             continue;
         }
-        if (bad)
-            continue;
-        if (goodStreak < MIN_GOOD_STREAK && queueCount == 0)
+        if (!bad && goodStreak < MIN_GOOD_STREAK && queueCount == 0)
             continue;
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
@@ -325,21 +318,11 @@ void tetraSpeech_stats(uint32_t *frames, uint32_t *bad, uint32_t *otherTs)
     *otherTs = statOtherTs;
 }
 
-uint32_t tetraSpeech_stolenU(void)
-{
-    return statStolenU;
-}
-
 #else  /* CONFIG_TETRA_SPEECH */
 
 void tetraSpeech_stats(uint32_t *frames, uint32_t *bad, uint32_t *otherTs)
 {
     *frames = *bad = *otherTs = 0;
-}
-
-uint32_t tetraSpeech_stolenU(void)
-{
-    return 0;
 }
 
 void tetraSpeech_playStats(uint32_t *played, uint32_t *busy, uint32_t *noStream,

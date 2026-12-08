@@ -10,8 +10,6 @@
 #include <tetra/tetra.h>
 #include "interfaces/delays.h"
 #include "protocols/TETRA/TetraSpeech.h"
-
-uint32_t tetraSpeech_stolenU(void);
 #include "protocols/TETRA/TetraStatus.h"
 
 /* A call is shown this long after its last activity, if no release is seen */
@@ -63,9 +61,8 @@ void tetraStatus_debug(char *buf, size_t len, unsigned page)
                  (unsigned)dbgEnc[1], (unsigned)dbgEnc[2],
                  (unsigned)dbgEnc[3]);
     else
-        snprintf(buf, len, "r%u S%u F%u B%u P%u", (unsigned)dbgRefused,
-                 (unsigned)tetraSpeech_stolenU(), (unsigned)frames,
-                 (unsigned)bad, (unsigned)played);
+        snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
+                 (unsigned)frames, (unsigned)bad, (unsigned)played);
     pthread_mutex_unlock(&statusMutex);
 }
 
@@ -121,7 +118,8 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId)
         struct slotInfo *sl = &slots[tn - 1];
         if (sl->known && now - sl->last > CALL_TIMEOUT_MS)
             memset(sl, 0, sizeof(*sl));
-        ok = !sl->encrypted;
+        bool identified = sl->known || talker != 0 || callId != 0;
+        ok = identified && !sl->encrypted;
         if (ok)
             sl->last = now;
     }
