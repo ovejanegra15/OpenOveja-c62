@@ -139,7 +139,7 @@ static void _ui_drawTetraInfo(void)
 
         // Call state
         if (ts.callEncrypted) {
-            const char *enc[] = { "Encrypted" };
+            const char *enc[] = { "Encriptado" };
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else {
