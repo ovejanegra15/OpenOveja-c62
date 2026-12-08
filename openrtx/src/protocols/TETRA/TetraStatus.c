@@ -75,10 +75,30 @@ bool tetraStatus_clearCall(uint32_t callId, uint8_t tn,
 {
     pthread_mutex_lock(&statusMutex);
     struct callInfo *c = findCall(callId, false);
+
+    if (c == NULL) {
+        /* The traffic's call_id may not match the signalling's: use the
+         * call already bound to this timeslot, else the newest clear call
+         * that has no timeslot yet. */
+        struct callInfo *bound = NULL, *fresh = NULL;
+        for (int i = 0; i < MAX_CALLS; i++) {
+            struct callInfo *k = &calls[i];
+            if (!k->used || k->dst == 0)
+                continue;
+            if (k->tn == tn) {
+                bound = k;
+            } else if (k->tn == 0 && !k->encrypted
+                       && (fresh == NULL || k->last > fresh->last)) {
+                fresh = k;
+            }
+        }
+        c = bound != NULL ? bound : fresh;
+    }
+
     bool ok = c != NULL && !c->encrypted && c->dst != 0;
     if (ok) {
         if (c->tn == 0)
-            c->tn = tn; /* A call_id lives on one timeslot */
+            c->tn = tn; /* A call lives on one timeslot */
         else if (c->tn != tn)
             ok = false;
     }

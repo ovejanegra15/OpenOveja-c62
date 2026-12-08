@@ -233,7 +233,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     }
 
     /* While a call is locked, other slots/calls are ignored untouched */
-    if (callTn != 0 && (tn != callTn || t->call_id != activeCallId)) {
+    if (callTn != 0 && tn != callTn) {
         statOtherTs++;
         return;
     }
