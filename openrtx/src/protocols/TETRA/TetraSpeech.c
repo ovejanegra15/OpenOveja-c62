@@ -289,7 +289,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             flushQueueLocked();
             continue;
         }
-        if (!bad && goodStreak < MIN_GOOD_STREAK && queueCount == 0)
+        if (bad)
+            continue;
+        if (goodStreak < MIN_GOOD_STREAK && queueCount == 0)
             continue;
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
