@@ -33,7 +33,7 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId);
  */
 #define TETRA_FORCE_TN 0
 
-#define MIN_GOOD_STREAK 2      /* a pair of frames */
+#define MIN_GOOD_STREAK 4      /* require a steadier run of good frames */
 #define MAX_BAD_STREAK 6       /* ~180 ms in a row: flush */
 
 struct frame {
