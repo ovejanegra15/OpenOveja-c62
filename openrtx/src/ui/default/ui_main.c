@@ -139,11 +139,11 @@ static void _ui_drawTetraInfo(void)
 
         // Call state
         if (ts.callEncrypted) {
-            const char *enc[] = { "Encriptado" };
+            const char *enc[] = { "Encrypted" };
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else {
-            const char *voice = ts.voice ? "Encriptado" : "Idle";
+            const char *voice = ts.voice ? "Voice" : "Idle";
             snprintf(a, sizeof(a), "%s, call %u", voice, ts.callId);
             const char *state[] = { a, voice };
             _ui_printFit(layout.line4_pos, layout.line4_font, pad,

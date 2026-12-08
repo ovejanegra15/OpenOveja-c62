@@ -161,18 +161,13 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
-            if (t->encrypted) {
-                status.callEncrypted = true;
-                break;
-            }
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
-            if (t->talker_ssi != 0 || status.talker != 0 || t->call_id != 0) {
-                if (!status.call && t->call_id != 0)
-                    status.callId = t->call_id;
-                status.call = true;
-                lastCall = lastVoice = getTick();
-            }
+            status.callEncrypted |= t->encrypted;
+            if (!status.call)
+                status.callId = t->call_id;
+            status.call = true;
+            lastCall = lastVoice = getTick();
             break;
         }
 
