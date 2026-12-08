@@ -233,8 +233,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     tetra_getStatus(&st);
 
     uint32_t dst = (st.callDst != 0) ? (uint32_t)st.callDst : 0;
-    uint32_t src = (t->talker_ssi != 0) ? (uint32_t)t->talker_ssi
-                   : ((st.talker != 0) ? (uint32_t)st.talker : 0);
+    uint32_t src = (uint32_t)t->talker_ssi;
 
     if (!st.call || st.callEncrypted || dst == 0 || src == 0) {
         if (callTn != 0) {
