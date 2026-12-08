@@ -7,9 +7,6 @@
 #include "protocols/TETRA/TetraSpeech.h"
 #include "protocols/TETRA/TetraStatus.h"
 
-/* Defined in TetraStatus.c: may this timeslot's speech be played? */
-bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId);
-
 #ifdef CONFIG_TETRA_SPEECH
 
 #include <pthread.h>
@@ -22,19 +19,11 @@ bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId);
 #include "core/audio_stream.h"
 #include "interfaces/delays.h"
 
-#define QUEUE_FRAMES 16        /* 480 ms */
-#define PREBUFFER_FRAMES 5     /* 150 ms */
-#define SILENCE_FRAMES 15      /* ~450 ms of 30 ms frames */
+#define QUEUE_FRAMES 16     /* 480 ms */
+#define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
+#define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
 #define THREAD_STACK 4096
-#define CALL_IDLE_RESET_MS 900
-/*
- * TEST: play only this timeslot (1..4), whatever the signalling says. Set it
- * to the slot where the SDR sees the clear call. 0 = automatic selection.
- */
-#define TETRA_FORCE_TN 0
-
-#define MIN_GOOD_STREAK 2      /* a pair of frames */
-#define MAX_BAD_STREAK 6       /* ~180 ms in a row: flush */
+#define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -48,39 +37,25 @@ static unsigned queueHead;
 static unsigned queueCount;
 
 static struct tetra_speech_ws channelWs; /* rtx thread only */
-static volatile uint32_t statFrames;     /* Speech frames queued/decoded */
-static volatile uint32_t statBad;        /* Bad frames (BFI) */
-static volatile uint32_t statOtherTs;    /* Slots ignored: other timeslot or mismatch */
-
+static volatile uint32_t statFrames;     /* Speech frames decoded */
+static volatile uint32_t statBad;        /* Of which failed the CRC (BFI) */
+static volatile uint32_t statOtherTs;    /* Slots ignored: other timeslot */
 /* Playback statistics, playback thread only */
-static volatile uint32_t playFrames;
-static volatile uint32_t playBursts;
-static volatile uint32_t playStreams;
-static volatile uint32_t playBusy;
-static volatile uint32_t playNoStream;
-static volatile uint32_t playNoBuffer;
-
-static long long tsLast[5]; /* rtx thread only, per timeslot 1..4 (ms) */
-static oa_dec_t decoder;    /* Playback thread only */
+static volatile uint32_t playFrames;   /* Frames played */
+static volatile uint32_t playBursts;   /* Playback bursts begun */
+static volatile uint32_t playStreams;  /* Output streams started and synced */
+static volatile uint32_t playBusy;     /* Speaker path refused */
+static volatile uint32_t playNoStream; /* Output stream did not start */
+static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
+static uint8_t followTn;               /* rtx thread only, 0 = none */
+static long long followLast;           /* rtx thread only, ms */
+static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
 
 static pthread_t thread;
 static pthread_attr_t attr;
 static volatile bool running;
 static volatile bool stopRequest;
-
-static void flushQueueLocked(void)
-{
-    queueHead = 0;
-    queueCount = 0;
-}
-
-static void flushQueue(void)
-{
-    pthread_mutex_lock(&queueMutex);
-    flushQueueLocked();
-    pthread_mutex_unlock(&queueMutex);
-}
 
 static unsigned queued(void)
 {
@@ -105,7 +80,7 @@ static bool pop(struct frame *f)
 }
 
 /**
- * Play queued speech until silence or path loss, then release the speaker.
+ * Play queued speech until a second of silence, then release the speaker.
  */
 static void playBurst(void)
 {
@@ -128,7 +103,6 @@ static void playBurst(void)
         return;
     }
 
-    memset(&decoder, 0, sizeof(decoder));
     oa_dec_init(&decoder, &oa_tables_tetra);
     outputStream_sync(stream, false);
     playStreams++;
@@ -144,12 +118,16 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            if (f.bfi) {
+                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
+            } else {
+                oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            }
             playFrames++;
             silence = 0;
         } else {
             memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            silence++;
+            silence = SILENCE_FRAMES;
         }
         outputStream_sync(stream, true);
     }
@@ -175,8 +153,10 @@ void tetraSpeech_start(void)
     if (running)
         return;
 
-    flushQueue();
-    memset(tsLast, 0, sizeof(tsLast));
+    pthread_mutex_lock(&queueMutex);
+    queueHead = queueCount = 0;
+    pthread_mutex_unlock(&queueMutex);
+    followTn = 0;
     stopRequest = false;
 
     pthread_attr_init(&attr);
@@ -203,7 +183,6 @@ void tetraSpeech_stop(void)
     stopRequest = true;
     pthread_join(thread, NULL);
     running = false;
-    flushQueue();
 #ifdef __ZEPHYR__
     void *stack;
     size_t size;
@@ -214,85 +193,44 @@ void tetraSpeech_stop(void)
 
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
-    if (!running || t == NULL)
+    if (!running || t->encrypted || t->circuit_type != 0)
         return;
 
-    static uint8_t callTn = 0;
-    static long long lastCallFrameMs = 0;
-    static int goodStreak = 0, badStreak = 0;
+    struct tetraStatus st;
+    tetra_getStatus(&st);
+    if (!st.call || st.callDst == 0 || st.talker == 0 || t->encrypted || (t->talker_ssi != 0 && t->talker_ssi != st.talker))
+        return;
+
     long long now = getTick();
-
-    if (t->encrypted || t->circuit_type != 0) {
-        statOtherTs++;
-        return;
+    if (st.talker == 0) {
+        followTn = 0;
     }
-    uint8_t tn = t->time.tn;
-    if (tn < 1 || tn > 4)
-        return;
-
-#if TETRA_FORCE_TN
-    if (tn != TETRA_FORCE_TN) {
-        statOtherTs++;
-        return;
+    if (followTn != 0 && t->time.tn != followTn) {
+        if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0)
+            return;
     }
-#endif
-
-    /* Release the lock if the call has been silent for a while */
-    if (callTn != 0 && now - lastCallFrameMs >= CALL_IDLE_RESET_MS) {
-        callTn = 0;
-        flushQueue();
+    if (followTn == 0 || t->time.tn == followTn) {
+        followTn = t->time.tn;
+        followLast = now;
     }
-
-    /* While a call is locked, other slots/calls are ignored untouched */
-    if (callTn != 0 && tn != callTn) {
-        statOtherTs++;
-        return;
-    }
-
-    /* Only audio of calls that the signalling marks as clear */
-#if !TETRA_FORCE_TN
-    if (!tetraStatus_clearSlot(tn, t->talker_ssi, t->call_id)) {
-        statOtherTs++;
-        return;
-    }
-#endif
-
-    if (callTn == 0) {
-        callTn = tn;
-        goodStreak = badStreak = 0;
-        memset(&channelWs, 0, sizeof(channelWs));
-        flushQueue();
-    }
-    lastCallFrameMs = now;
-    tsLast[tn] = now;
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
 
     pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
-        bool bad = sp.bfi[i] != 0;
-        if (bad) {
-            statBad++;
-            badStreak++;
-            goodStreak = 0;
-        } else {
-            badStreak = 0;
-            goodStreak++;
-        }
-        if (badStreak >= MAX_BAD_STREAK) {
-            flushQueueLocked();
-            continue;
-        }
-        if (!bad && goodStreak < MIN_GOOD_STREAK && queueCount == 0)
-            continue;
+        /* On overflow drop the oldest frame */
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
-        struct frame *fr = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
-        memcpy(fr->bits, sp.bits[i], OA_FRAME_BITS);
-        fr->bfi = bad;
+        if (sp.bfi[i]) {
+            statBad++;
+            continue;
+        }
+        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
+        memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
+        f->bfi = 0;
         queueCount++;
         statFrames++;
     }

@@ -60,14 +60,14 @@
  * clean signal 10 to 20%. Above BAD_ERROR the loops stop adapting, and after
  * BAD_SYMBOLS (0.45 s) of it the demodulator acquires again from scratch.
  */
-#define BAD_ERROR (0.32f * PI_F / 4)
+#define BAD_ERROR (0.45f * PI_F / 4)
 #define BAD_SYMBOLS 8192
 /* After acquiring, the loops converge freely this long (0.45 s) */
 #define GRACE_SYMBOLS (WARMUP_SYMBOLS + ACQUIRE_SYMBOLS + 8192)
 /* A timing jump degrades the signal: only look for one above this error */
 #define SLIP_ERROR (0.30f * PI_F / 4)
 /* Follow a timing jump of 2 or more samples when its cost is this lower */
-#define SLIP_RATIO 0.05f
+#define SLIP_RATIO 0.5f
 #define POLARITY_WINDOW 16384
 /*
  * After this many re-acquisitions without a good block decoded between
@@ -385,6 +385,8 @@ static size_t symbol(struct tetraDemod *dm, float d, int8_t *soft)
             dm->eqBiasGood = dm->eqBias;
             dm->eqHeld = false;
         } else if (!adapt && !dm->eqHeld) {
+            memcpy(dm->eq, dm->eqGood, sizeof(dm->eq));
+            dm->eqBias = dm->eqBiasGood;
             dm->eqHeld = true;
         }
     }

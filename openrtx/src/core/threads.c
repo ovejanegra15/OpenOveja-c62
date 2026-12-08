@@ -16,7 +16,6 @@
 #include "core/event.h"
 #include "rtx/rtx.h"
 #include <string.h>
-#include <stdlib.h>
 #include "core/utils.h"
 #include "core/input.h"
 #include "core/backup.h"

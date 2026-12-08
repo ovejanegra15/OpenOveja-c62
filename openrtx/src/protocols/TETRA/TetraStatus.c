@@ -14,122 +14,12 @@
 
 /* A call is shown this long after its last activity, if no release is seen */
 #define CALL_TIMEOUT_MS 10000
-#define VOICE_TIMEOUT_MS 350
+#define VOICE_TIMEOUT_MS 1000
 
 static pthread_mutex_t statusMutex = PTHREAD_MUTEX_INITIALIZER;
 static struct tetraStatus status; /* Under statusMutex */
 static long long lastCall;        /* Tick of the last call activity */
 static long long lastVoice;       /* Tick of the last traffic slot */
-
-/*
- * What the signalling says about each timeslot of a TMO cell: the call
- * assigned to it (tetra_call.timeslots) and whether that call is encrypted.
- */
-struct slotInfo {
-    bool known;
-    bool encrypted;
-    uint16_t callId;
-    uint32_t dst, src;
-    long long last;
-};
-static struct slotInfo slots[4]; /* Timeslots 1..4, under statusMutex */
-
-/* Diagnostics: traffic slots seen per timeslot, by libtetra's encrypted flag,
- * and slots refused by tetraStatus_clearSlot(). Under statusMutex. */
-static uint32_t dbgClear[4], dbgEnc[4], dbgRefused;
-
-/**
- * Diagnostic text for the screen. page 0: clear traffic per timeslot, 1:
- * traffic flagged encrypted per timeslot, 2: refused slots, speech frames
- * queued / bad, frames played.
- */
-void tetraStatus_debug(char *buf, size_t len, unsigned page)
-{
-    uint32_t frames, bad, otherTs, played, busy, noStream, noBuffer, bursts,
-        streams;
-
-    tetraSpeech_stats(&frames, &bad, &otherTs);
-    tetraSpeech_playStats(&played, &busy, &noStream, &noBuffer, &bursts,
-                          &streams);
-    pthread_mutex_lock(&statusMutex);
-    if (page == 0)
-        snprintf(buf, len, "c %u %u %u %u", (unsigned)dbgClear[0],
-                 (unsigned)dbgClear[1], (unsigned)dbgClear[2],
-                 (unsigned)dbgClear[3]);
-    else if (page == 1)
-        snprintf(buf, len, "e %u %u %u %u", (unsigned)dbgEnc[0],
-                 (unsigned)dbgEnc[1], (unsigned)dbgEnc[2],
-                 (unsigned)dbgEnc[3]);
-    else
-        snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
-                 (unsigned)frames, (unsigned)bad, (unsigned)played);
-    pthread_mutex_unlock(&statusMutex);
-}
-
-static void updateSlots(const struct tetra_call *c)
-{
-    long long now = getTick();
-
-    if (c->what == TETRA_CALL_RELEASE) {
-        for (int i = 0; i < 4; i++)
-            if (slots[i].known && slots[i].callId == c->call_id)
-                memset(&slots[i], 0, sizeof(slots[i]));
-        return;
-    }
-    for (int i = 0; i < 4; i++) {
-        struct slotInfo *sl = &slots[i];
-        if (c->timeslots & (1u << i)) {
-            /* A new call on this slot replaces what was known of it */
-            if (!sl->known || sl->callId != c->call_id) {
-                memset(sl, 0, sizeof(*sl));
-                sl->known = true;
-                sl->callId = c->call_id;
-            }
-        } else if (!sl->known || sl->callId != c->call_id) {
-            continue;
-        }
-        sl->encrypted |= c->encrypted; /* Sticky */
-        if (c->dst_ssi != 0)
-            sl->dst = c->dst_ssi;
-        if (c->src_ssi != 0)
-            sl->src = c->src_ssi;
-        sl->last = now;
-    }
-}
-
-/**
- * May the speech of this timeslot be played? DMO: as before. TMO: not if the
- * signalling or the traffic flagged the slot as encrypted, and only if the
- * slot's call is identified: by the signalling (timeslots of a call event), or
- * by the traffic itself (libtetra gives it a talker or a call identifier).
- * Slots of calls whose signalling cannot be read come without either.
- * Called by TetraSpeech.c, outside the status lock.
- */
-bool tetraStatus_clearSlot(uint8_t tn, uint32_t talker, uint16_t callId)
-{
-    bool ok = false;
-
-    pthread_mutex_lock(&statusMutex);
-    long long now = getTick();
-    if (status.dmo) {
-        ok = status.call && !status.callEncrypted && status.callDst != 0
-          && status.talker != 0;
-    } else if (tn >= 1 && tn <= 4) {
-        struct slotInfo *sl = &slots[tn - 1];
-        if (sl->known && now - sl->last > CALL_TIMEOUT_MS)
-            memset(sl, 0, sizeof(*sl));
-        bool identified = sl->known || talker != 0 || callId != 0;
-        ok = identified && !sl->encrypted;
-        if (ok)
-            sl->last = now;
-    }
-    if (ok)
-        lastVoice = now; /* Clear speech is being played */
-    else
-        dbgRefused++;
-    pthread_mutex_unlock(&statusMutex);
-    return ok;
-}
 
 void tetra_getStatus(struct tetraStatus *out)
 {
@@ -185,8 +75,6 @@ static void onSds(const struct tetra_sds *s)
 
 static void onCall(const struct tetra_call *c)
 {
-    updateSlots(c);
-
     switch (c->what) {
         case TETRA_CALL_RELEASE:
             status.call = false;
@@ -222,12 +110,9 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 {
     (void)user;
 
-    /* Speech first, outside the status lock: it decides by timeslot */
-    if (ev->type == TETRA_EV_TRAFFIC && !ev->u.traffic.encrypted
-        && ev->u.traffic.circuit_type == 0) {
-        struct tetra_traffic copy = ev->u.traffic;
-        tetraSpeech_traffic(&copy);
-    }
+    /* Speech first, outside the status lock */
+    if (ev->type == TETRA_EV_TRAFFIC)
+        tetraSpeech_traffic(&ev->u.traffic);
 
     const bool dmo = ev->mode == TETRA_MODE_DMO;
     pthread_mutex_lock(&statusMutex);
@@ -276,31 +161,13 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
-            if (t->time.tn >= 1 && t->time.tn <= 4) {
-                if (t->encrypted)
-                    dbgEnc[t->time.tn - 1]++;
-                else
-                    dbgClear[t->time.tn - 1]++;
-            }
-            if (t->encrypted && !dmo && t->time.tn >= 1 && t->time.tn <= 4
-                && slots[t->time.tn - 1].known)
-                slots[t->time.tn - 1].encrypted = true;
-            if (t->encrypted || t->circuit_type != 0) {
-                break;
-            }
-            uint32_t prevTalker = status.talker;
-            uint32_t activeTalker = (t->talker_ssi != 0) ? t->talker_ssi : status.talker;
-            if (t->talker_ssi != 0 && (!status.call || prevTalker == 0 || t->talker_ssi == prevTalker)) {
+            if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
-                activeTalker = t->talker_ssi;
-            }
-            if (!status.call && status.callDst != 0 && activeTalker != 0) {
+            status.callEncrypted |= t->encrypted;
+            if (!status.call)
                 status.callId = t->call_id;
-                status.call = true;
-            }
-            if (status.call) {
-                lastCall = getTick();
-            }
+            status.call = true;
+            lastCall = lastVoice = getTick();
             break;
         }
 
@@ -318,10 +185,6 @@ void tetraStatus_reset(void)
 {
     pthread_mutex_lock(&statusMutex);
     memset(&status, 0, sizeof(status));
-    memset(slots, 0, sizeof(slots));
-    memset(dbgClear, 0, sizeof(dbgClear));
-    memset(dbgEnc, 0, sizeof(dbgEnc));
-    dbgRefused = 0;
     pthread_mutex_unlock(&statusMutex);
 }
 
