@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2026-2027 OpenOveja-c62
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -51,6 +51,13 @@ static uint8_t followTn;               /* rtx thread only, 0 = none */
 static long long followLast;           /* rtx thread only, ms */
 static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
+
+static bool callIsEncrypted(void)
+{
+    struct tetraStatus st;
+    tetra_getStatus(&st);
+    return st.call && st.callEncrypted;
+}
 
 static pthread_t thread;
 static pthread_attr_t attr;
@@ -118,7 +125,7 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            if (f.bfi) {
+            if (f.bfi || callIsEncrypted()) {
                 memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
             } else {
                 oa_dec_frame(&decoder, f.bits, f.bfi, out);
@@ -194,6 +201,9 @@ void tetraSpeech_stop(void)
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
+        return;
+
+    if (callIsEncrypted())
         return;
 
     struct tetraStatus st;
