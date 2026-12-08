@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2026-2027 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -79,6 +79,7 @@ static void onCall(const struct tetra_call *c)
         case TETRA_CALL_RELEASE:
             status.call = false;
             status.talker = 0;
+            status.callEncrypted = false;
             return;
         case TETRA_CALL_TX_CEASED:
             status.talker = 0;
@@ -102,7 +103,7 @@ static void onCall(const struct tetra_call *c)
         status.callDst = c->dst_ssi;
         status.callGroup = c->group;
     }
-    status.callEncrypted |= c->encrypted;
+    status.callEncrypted = c->encrypted;
     lastCall = getTick();
 }
 
@@ -163,7 +164,7 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             const struct tetra_traffic *t = &ev->u.traffic;
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
-            status.callEncrypted |= t->encrypted;
+            status.callEncrypted = t->encrypted;
             if (!status.call)
                 status.callId = t->call_id;
             status.call = true;

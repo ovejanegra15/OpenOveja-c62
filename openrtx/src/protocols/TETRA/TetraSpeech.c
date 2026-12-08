@@ -125,7 +125,7 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            if (f.bfi || callIsEncrypted()) {
+            if (f.bfi) {
                 memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
             } else {
                 oa_dec_frame(&decoder, f.bits, f.bfi, out);
@@ -202,9 +202,14 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
-
-    if (callIsEncrypted())
+    
+    if (callIsEncrypted()) {
+        statOtherTs++; // Opcional: contamos que lo hemos ignorado
         return;
+    }
+    
+    
+
 
     struct tetraStatus st;
     tetra_getStatus(&st);
