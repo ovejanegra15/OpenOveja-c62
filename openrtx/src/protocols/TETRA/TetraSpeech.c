@@ -7,9 +7,8 @@
 #include "protocols/TETRA/TetraSpeech.h"
 #include "protocols/TETRA/TetraStatus.h"
 
-/* Defined in TetraStatus.c */
-bool tetraStatus_clearCall(uint32_t callId, uint8_t tn, uint32_t *dst,
-                           uint32_t *src);
+/* Defined in TetraStatus.c: may this timeslot's speech be played? */
+bool tetraStatus_clearSlot(uint8_t tn);
 
 #ifdef CONFIG_TETRA_SPEECH
 
@@ -28,6 +27,12 @@ bool tetraStatus_clearCall(uint32_t callId, uint8_t tn, uint32_t *dst,
 #define SILENCE_FRAMES 15      /* ~450 ms of 30 ms frames */
 #define THREAD_STACK 4096
 #define CALL_IDLE_RESET_MS 900
+/*
+ * TEST: play only this timeslot (1..4), whatever the signalling says. Set it
+ * to the slot where the SDR sees the clear call. 0 = automatic selection.
+ */
+#define TETRA_FORCE_TN 0
+
 #define MIN_GOOD_STREAK 2      /* a pair of frames */
 #define MAX_BAD_STREAK 6       /* ~180 ms in a row: flush */
 
@@ -213,7 +218,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     static uint8_t callTn = 0;
-    static uint32_t activeCallId = 0;
     static long long lastCallFrameMs = 0;
     static int goodStreak = 0, badStreak = 0;
     long long now = getTick();
@@ -225,6 +229,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     uint8_t tn = t->time.tn;
     if (tn < 1 || tn > 4)
         return;
+
+#if TETRA_FORCE_TN
+    if (tn != TETRA_FORCE_TN) {
+        statOtherTs++;
+        return;
+    }
+#endif
 
     /* Release the lock if the call has been silent for a while */
     if (callTn != 0 && now - lastCallFrameMs >= CALL_IDLE_RESET_MS) {
@@ -239,15 +250,15 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     }
 
     /* Only audio of calls that the signalling marks as clear */
-    uint32_t dst, src;
-    if (!tetraStatus_clearCall(t->call_id, tn, &dst, &src)) {
+#if !TETRA_FORCE_TN
+    if (!tetraStatus_clearSlot(tn)) {
         statOtherTs++;
         return;
     }
+#endif
 
     if (callTn == 0) {
         callTn = tn;
-        activeCallId = t->call_id;
         goodStreak = badStreak = 0;
         memset(&channelWs, 0, sizeof(channelWs));
         flushQueue();

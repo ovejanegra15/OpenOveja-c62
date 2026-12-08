@@ -21,39 +21,74 @@ static struct tetraStatus status; /* Under statusMutex */
 static long long lastCall;        /* Tick of the last call activity */
 static long long lastVoice;       /* Tick of the last traffic slot */
 
-/* Per call_id state, so that simultaneous calls do not overwrite each other */
-#define MAX_CALLS 8
-struct callInfo {
-    bool used, encrypted;
-    uint32_t id, dst, src;
-    uint8_t tn;
+/*
+ * What the signalling says about each timeslot of a TMO cell: the call
+ * assigned to it (tetra_call.timeslots) and whether that call is encrypted.
+ */
+struct slotInfo {
+    bool known;
+    bool encrypted;
+    uint16_t callId;
+    uint32_t dst, src;
     long long last;
 };
-static struct callInfo calls[MAX_CALLS]; /* Under statusMutex */
+static struct slotInfo slots[4]; /* Timeslots 1..4, under statusMutex */
 
-static struct callInfo *findCall(uint32_t id, bool create)
+static void updateSlots(const struct tetra_call *c)
 {
     long long now = getTick();
-    struct callInfo *freeSlot = NULL, *oldest = NULL;
-    for (int i = 0; i < MAX_CALLS; i++) {
-        struct callInfo *c = &calls[i];
-        if (c->used && now - c->last > CALL_TIMEOUT_MS)
-            c->used = false;
-        if (c->used && c->id == id)
-            return c;
-        if (!c->used && freeSlot == NULL)
-            freeSlot = c;
-        if (c->used && (oldest == NULL || c->last < oldest->last))
-            oldest = c;
+
+    if (c->what == TETRA_CALL_RELEASE) {
+        for (int i = 0; i < 4; i++)
+            if (slots[i].known && slots[i].callId == c->call_id)
+                memset(&slots[i], 0, sizeof(slots[i]));
+        return;
     }
-    if (!create)
-        return NULL;
-    struct callInfo *c = freeSlot ? freeSlot : oldest;
-    memset(c, 0, sizeof(*c));
-    c->used = true;
-    c->id = id;
-    c->last = now;
-    return c;
+    for (int i = 0; i < 4; i++) {
+        struct slotInfo *sl = &slots[i];
+        if (c->timeslots & (1u << i)) {
+            /* A new call on this slot replaces what was known of it */
+            if (!sl->known || sl->callId != c->call_id) {
+                memset(sl, 0, sizeof(*sl));
+                sl->known = true;
+                sl->callId = c->call_id;
+            }
+        } else if (!sl->known || sl->callId != c->call_id) {
+            continue;
+        }
+        sl->encrypted |= c->encrypted; /* Sticky */
+        if (c->dst_ssi != 0)
+            sl->dst = c->dst_ssi;
+        if (c->src_ssi != 0)
+            sl->src = c->src_ssi;
+        sl->last = now;
+    }
+}
+
+/**
+ * May the speech of this timeslot be played? TMO: only if the signalling
+ * assigned a call to it and did not flag it as encrypted. DMO: as before.
+ * Called by TetraSpeech.c, outside the status lock.
+ */
+bool tetraStatus_clearSlot(uint8_t tn)
+{
+    bool ok = false;
+
+    pthread_mutex_lock(&statusMutex);
+    if (status.dmo) {
+        ok = status.call && !status.callEncrypted && status.callDst != 0
+          && status.talker != 0;
+    } else if (tn >= 1 && tn <= 4) {
+        struct slotInfo *sl = &slots[tn - 1];
+        long long now = getTick();
+        if (sl->known && now - sl->last > CALL_TIMEOUT_MS)
+            memset(sl, 0, sizeof(*sl));
+        ok = sl->known && !sl->encrypted;
+        if (ok)
+            sl->last = now;
+    }
+    pthread_mutex_unlock(&statusMutex);
+    return ok;
 }
 
 void tetra_getStatus(struct tetraStatus *out)
@@ -64,51 +99,6 @@ void tetra_getStatus(struct tetraStatus *out)
     status.voice = status.call && (status.callDst != 0) && (status.talker != 0) && !status.callEncrypted && (now - lastVoice < VOICE_TIMEOUT_MS);
     *out = status;
     pthread_mutex_unlock(&statusMutex);
-}
-
-/**
- * Is this call clear (not encrypted, by signalling) on this timeslot?
- * Called by TetraSpeech.c, outside the status lock.
- */
-bool tetraStatus_clearCall(uint32_t callId, uint8_t tn,
-                           uint32_t *dst, uint32_t *src)
-{
-    pthread_mutex_lock(&statusMutex);
-    struct callInfo *c = findCall(callId, false);
-
-    if (c == NULL) {
-        /* The traffic's call_id may not match the signalling's: use the
-         * call already bound to this timeslot, else the newest clear call
-         * that has no timeslot yet. */
-        struct callInfo *bound = NULL, *fresh = NULL;
-        for (int i = 0; i < MAX_CALLS; i++) {
-            struct callInfo *k = &calls[i];
-            if (!k->used || k->dst == 0)
-                continue;
-            if (k->tn == tn) {
-                bound = k;
-            } else if (k->tn == 0 && !k->encrypted
-                       && (fresh == NULL || k->last > fresh->last)) {
-                fresh = k;
-            }
-        }
-        c = bound != NULL ? bound : fresh;
-    }
-
-    bool ok = c != NULL && !c->encrypted && c->dst != 0;
-    if (ok) {
-        if (c->tn == 0)
-            c->tn = tn; /* A call lives on one timeslot */
-        else if (c->tn != tn)
-            ok = false;
-    }
-    if (ok) {
-        *dst = c->dst;
-        *src = c->src;
-        c->last = getTick();
-    }
-    pthread_mutex_unlock(&statusMutex);
-    return ok;
 }
 
 /**
@@ -155,19 +145,7 @@ static void onSds(const struct tetra_sds *s)
 
 static void onCall(const struct tetra_call *c)
 {
-    if (c->what == TETRA_CALL_RELEASE) {
-        struct callInfo *ci = findCall(c->call_id, false);
-        if (ci != NULL)
-            ci->used = false;
-    } else {
-        struct callInfo *ci = findCall(c->call_id, true);
-        ci->encrypted |= c->encrypted; /* Sticky: never cleared */
-        if (c->dst_ssi != 0)
-            ci->dst = c->dst_ssi;
-        if (c->src_ssi != 0)
-            ci->src = c->src_ssi;
-        ci->last = getTick();
-    }
+    updateSlots(c);
 
     switch (c->what) {
         case TETRA_CALL_RELEASE:
@@ -204,7 +182,7 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 {
     (void)user;
 
-    /* Speech first, outside the status lock; it decides by call_id */
+    /* Speech first, outside the status lock: it decides by timeslot */
     if (ev->type == TETRA_EV_TRAFFIC && !ev->u.traffic.encrypted
         && ev->u.traffic.circuit_type == 0) {
         struct tetra_traffic copy = ev->u.traffic;
@@ -258,6 +236,9 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
+            if (t->encrypted && !dmo && t->time.tn >= 1 && t->time.tn <= 4
+                && slots[t->time.tn - 1].known)
+                slots[t->time.tn - 1].encrypted = true;
             if (t->encrypted || t->circuit_type != 0) {
                 break;
             }
@@ -294,7 +275,7 @@ void tetraStatus_reset(void)
 {
     pthread_mutex_lock(&statusMutex);
     memset(&status, 0, sizeof(status));
-    memset(calls, 0, sizeof(calls));
+    memset(slots, 0, sizeof(slots));
     pthread_mutex_unlock(&statusMutex);
 }
 
