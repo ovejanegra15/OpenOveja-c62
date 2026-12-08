@@ -114,8 +114,8 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
     if (ev->type == TETRA_EV_TRAFFIC) {
         pthread_mutex_lock(&statusMutex);
         const struct tetra_traffic *tr = &ev->u.traffic;
-        uint32_t tk = tr->talker_ssi;
-        if (!tr->encrypted && tr->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && tk != 0 && status.call) {
+        uint32_t tk = (tr->talker_ssi != 0) ? tr->talker_ssi : status.talker;
+        if (!tr->encrypted && tr->circuit_type == 0 && !status.callEncrypted && status.callDst != 0 && tk != 0) {
             struct tetra_traffic copy = *tr;
             pthread_mutex_unlock(&statusMutex);
             tetraSpeech_traffic(&copy);
