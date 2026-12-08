@@ -205,6 +205,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     
     if (callIsEncrypted()) {
         statOtherTs++; // Opcional: contamos que lo hemos ignorado
+        followTn = 0;
         return;
     }
     
