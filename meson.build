@@ -1,5 +1,5 @@
 ##
-## OpenOveja-c62 - Radio Firmware
+## OpenRTX - Modular Open Source Radio Firmware
 ##
 project('OpenRTX', ['c', 'cpp'],
   version : '0.4.5',
@@ -67,31 +67,18 @@ openrtx_src = ['openrtx/src/core/state.c',
                'openrtx/src/protocols/M17/Demodulator.cpp',
                'openrtx/src/protocols/M17/FrameEncoder.cpp',
                'openrtx/src/protocols/M17/FrameDecoder.cpp',
-               'openrtx/src/protocols/M17/LinkSetupFrame.cpp',
-               'openrtx/src/protocols/TETRA/TetraBurst.c',
-               'openrtx/src/protocols/TETRA/TetraDemod.c',
-               'openrtx/src/protocols/TETRA/TetraSpeech.c',
-               'openrtx/src/protocols/TETRA/TetraStatus.c',
-               'openrtx/src/protocols/TETRA/scanner.c',
-               'openrtx/src/ui/tetra/ui.c',
-               'openrtx/src/ui/tetra/ui_main.c',
-               'openrtx/src/ui/tetra/ui_menu.c']
+               'openrtx/src/protocols/M17/LinkSetupFrame.cpp']
 
 openrtx_inc = ['openrtx/include', 'platform']
 
 ##
-## OpenOveja-c62 UI sources
+## OpenRTX UI sources
 ##
 
 ui_src_default = ['openrtx/src/ui/default/ui.c',
                   'openrtx/src/ui/default/ui_main.c',
                   'openrtx/src/ui/default/ui_menu.c',
-                  'openrtx/src/ui/default/ui_strings.c',
-                  'openrtx/src/ui/tetra/ui.c',
-                  'openrtx/src/ui/tetra/ui_main.c',
-                  'openrtx/src/ui/tetra/ui_menu.c']
-                  
-                  
+                  'openrtx/src/ui/default/ui_strings.c']
 
 ui_src_module17 = ['openrtx/src/ui/module17/ui.c',
                    'openrtx/src/ui/module17/ui_main.c',

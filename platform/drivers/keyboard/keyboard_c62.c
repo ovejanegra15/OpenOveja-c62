@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2026-2027 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */

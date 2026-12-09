@@ -107,23 +107,6 @@ static void onCall(const struct tetra_call *c)
     lastCall = getTick();
 }
 
-#define TETRA_LOG_CAP 32
-
-typedef struct {
-    uint32_t seq;
-    uint32_t tick;
-    uint32_t talker_ssi;
-    uint32_t call_id;
-    uint8_t  encrypted;
-    uint8_t  was_active_call;
-} tetra_traffic_log_t;
-
-static tetra_traffic_log_t tetra_traffic_log[TETRA_LOG_CAP];
-static uint32_t tetra_log_idx = 0;
-static uint32_t tetra_log_seq = 0;
-static uint32_t tetra_cnt_clear = 0;
-static uint32_t tetra_cnt_enc = 0;
-
 void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 {
     (void)user;
@@ -179,23 +162,6 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
 
         case TETRA_EV_TRAFFIC: {
             const struct tetra_traffic *t = &ev->u.traffic;
-            uint8_t was_active = status.call ? 1 : 0;
-
-            if (t->encrypted)
-                tetra_cnt_enc++;
-            else
-                tetra_cnt_clear++;
-
-            tetra_traffic_log[tetra_log_idx] = (tetra_traffic_log_t){
-                .seq = ++tetra_log_seq,
-                .tick = (uint32_t)getTick(),
-                .talker_ssi = t->talker_ssi,
-                .call_id = t->call_id,
-                .encrypted = t->encrypted ? 1 : 0,
-                .was_active_call = was_active,
-            };
-            tetra_log_idx = (tetra_log_idx + 1) % TETRA_LOG_CAP;
-
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
             status.callEncrypted = t->encrypted;
