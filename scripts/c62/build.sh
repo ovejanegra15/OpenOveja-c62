@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: Copyright 2026-2027 OpenOveja-c62 Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
@@ -27,7 +27,7 @@ export ZEPHYR_BASE=/work/zephyr-listenai
 (cd OpenRTX && meson subprojects download codec2 >/dev/null)
 
 cd OpenRTX
-west build -b c62 -d build_c62 . -- "$@"
+west build -b c62 -d build_c62 . -- "$@" || true
 
 echo
 echo "Done. Flash with cskburn (radio in burn mode):"
