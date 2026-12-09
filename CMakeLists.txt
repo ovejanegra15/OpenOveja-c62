@@ -135,6 +135,9 @@ target_sources(app
     openrtx/src/ui/default/ui_main.c
     openrtx/src/ui/default/ui_menu.c
     openrtx/src/ui/default/ui_strings.c
+    openrtx/src/ui/tetra/ui.c
+    openrtx/src/ui/tetra/ui_main.c
+    openrtx/src/ui/tetra/ui_menu.c
 
     subprojects/codec2/src/dump.c
     subprojects/codec2/src/lpc.c
