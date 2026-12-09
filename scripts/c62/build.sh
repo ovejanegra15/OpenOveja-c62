@@ -27,7 +27,14 @@ export ZEPHYR_BASE=/work/zephyr-listenai
 (cd OpenRTX && meson subprojects download codec2 >/dev/null)
 
 cd OpenRTX
-west build -b c62 -d build_c62 . -- "$@" || true
+
+if ! west build -b c62 -d build_c62 . -- "$@" > build.log 2>&1; then
+    echo "=================================================="
+    echo "=== COMPILATION FAILED. FULL BUILD LOG: ==="
+    echo "=================================================="
+    cat build.log
+    exit 1
+fi
 
 echo
 echo "Done. Flash with cskburn (radio in burn mode):"
