@@ -65,6 +65,7 @@
 #include "hwconfig.h"
 #include "core/voicePromptUtils.h"
 #include "core/beeps.h"
+#include "ui/ui_tetra.h"
 
 /* UI main screen functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBackground();
@@ -1303,6 +1304,7 @@ void ui_init()
     // This syntax is called compound literal
     // https://stackoverflow.com/questions/6891720/initialize-reset-struct-to-zero-null
     ui_state = (const struct ui_state_t){ 0 };
+    ui_tetra_init();
 }
 
 void ui_drawSplashScreen()
@@ -1441,6 +1443,13 @@ void ui_updateFSM(bool *sync_rtx)
     {
         kbd_msg_t msg;
         msg.value = event.payload;
+        if (state.channel.mode == OPMODE_TETRA) {
+            ui_tetra_handleKey(msg, sync_rtx);
+            return;
+            // Opcional: puedes poner un return aquí si quieres que TETRA 
+            // ignore el resto de la lógica de default.
+        }
+
         bool f1Handled = false;
         enum vpQueueFlags queueFlags = vp_getVoiceLevelQueueFlags();
         // If we get out of standby, we ignore the kdb event
@@ -2704,6 +2713,12 @@ bool ui_updateGUI()
         _ui_calculateLayout(&layout);
         layout_ready = true;
     }
+    if (state.channel.mode == OPMODE_TETRA) {
+        ui_tetra_updateGUI();
+        redraw_needed = false;
+        return true;
+    }
+
     // Draw current GUI page
     switch(last_state.ui_screen)
     {
