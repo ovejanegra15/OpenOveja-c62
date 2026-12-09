@@ -1192,7 +1192,7 @@ static void _ui_textInputKeypad(char *buf, uint8_t max_len, kbd_msg_t msg,
 
 static void _ui_textInputConfirm(char *buf)
 {
-    buf[ui_state.input_position + 1] = ' ';
+    buf[ui_state.input_position + 1] = ' ';
 }
 
 static void _ui_textInputDel(char *buf)
@@ -1206,7 +1206,7 @@ static void _ui_textInputDel(char *buf)
     && buf[ui_state.input_position]!='_')
         vp_announceInputChar(buf[ui_state.input_position]);
 
-    buf[ui_state.input_position] = ' ';
+    buf[ui_state.input_position] = ' ';
     // Move back input cursor
     if(ui_state.input_position > 0)
     {
@@ -1323,8 +1323,8 @@ void ui_drawSplashScreen()
     static const fontSize_t call_font = FONT_SIZE_6PT;
     #endif
 
-    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "Black
-Sheep");
+    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "Black Sheep");
+
     gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, "ovejanegra15");
 
     vp_announceSplashScreen();
