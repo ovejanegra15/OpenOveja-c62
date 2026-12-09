@@ -1443,9 +1443,11 @@ void ui_updateFSM(bool *sync_rtx)
     {
         kbd_msg_t msg;
         msg.value = event.payload;
-        if (state.channel.mode == OPMODE_TETRA) {
-            ui_tetra_handleKey(msg, sync_rtx);
-            return;
+        if ((state.channel.mode == OPMODE_TETRA) &&
+            (state.ui_screen == MAIN_VFO || state.ui_screen == MAIN_MEM || ui_tetra_isScanning())) {
+            if (ui_tetra_handleKey(msg, sync_rtx)) {
+           return;
+           }
             // Opcional: puedes poner un return aquí si quieres que TETRA 
             // ignore el resto de la lógica de default.
         }
@@ -2713,7 +2715,13 @@ bool ui_updateGUI()
         _ui_calculateLayout(&layout);
         layout_ready = true;
     }
-    if (state.channel.mode == OPMODE_TETRA) {
+    if ((state.channel.mode == OPMODE_TETRA) &&
+        (state.ui_screen == MAIN_VFO || state.ui_screen == MAIN_MEM || ui_tetra_isScanning())) {
+        ui_tetra_updateGUI();
+        redraw_needed = false;
+        return true;
+    }
+f (state.channel.mode == OPMODE_TETRA) {
         ui_tetra_updateGUI();
         redraw_needed = false;
         return true;
