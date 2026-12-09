@@ -25,7 +25,7 @@ west update --narrow --group-filter +csk6 || true
 export ZEPHYR_BASE=/work/zephyr-listenai
 
 # Codec2 is a Meson subproject: fetch and patch it without configuring Meson
-(cd OpenRTX && meson subprojects download codec2 >/dev/null)
+(cd OpenRTX && meson subprojects download codec2)
 
 cd OpenRTX
 
