@@ -11,14 +11,15 @@
 
 #include <stdbool.h>
 #include "core/state.h"
-#include "core/input.h" // Añadimos esto para que kbd_msg_t esté definido
+#include "core/input.h"
 
-void ui_tetra_init();
+void ui_tetra_init(void);
 void ui_tetra_updateFSM(bool *sync_rtx);
-bool ui_tetra_updateGUI();
-void ui_tetra_terminate();
-void ui_tetra_handleKey(kbd_msg_t msg, bool *sync_rtx); // <-- AÑADIR ESTO
+bool ui_tetra_updateGUI(void);
+void ui_tetra_terminate(void);
+void ui_tetra_handleKey(kbd_msg_t msg, bool *sync_rtx);
+bool ui_tetra_isManualFreqMode(void);
 
-void _ui_drawMainTetra();
+void _ui_drawMainTetra(void);
 
 #endif /* UI_TETRA_H */

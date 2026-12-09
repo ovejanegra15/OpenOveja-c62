@@ -6,6 +6,7 @@
  * TETRA band scanner.
  */
 
+#include <stdio.h>
 #include "ui/ui_tetra.h"
 #include "interfaces/display.h"
 #include "scanner.h"
@@ -14,39 +15,42 @@
 
 extern scanner_t scanner;
 
-// Asegúrate de que estos colores existen en tu ui.c principal, si no, defínelos aquí.
 extern const color_t color_white;
 extern const color_t yellow_fab413;
 
-void _ui_drawMainTetra() {
+void _ui_drawMainTetra(void)
+{
     gfx_clearScreen();
-    
-    // Posiciones (ajusta los valores Y según tu pantalla real)
+
     point_t pos_line1 = {10, 20};
     point_t pos_line2 = {10, 40};
     point_t pos_line3 = {10, 60};
     point_t pos_line4 = {10, 80};
 
     if (scanner.running) {
-        gfx_print(pos_line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "SCANNING...");
-        
-        // Frecuencia actual: %.4f es el formato de float en C
-        gfx_print(pos_line2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, yellow_fab413, 
+        const char *band_label = (scanner.start_hz == 390000000U)
+                                ? "SCAN P1: 390-392"
+                                : "SCAN P2: 420-423";
+
+        gfx_print(pos_line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, band_label);
+        gfx_print(pos_line2, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, yellow_fab413,
                   "%.4f MHz", (double)(scanner.current_freq / 1e6f));
-                  
-        int n_hits;
+
+        int n_hits = 0;
         const scanner_hit_t *hits = scanner_get_hits(&scanner, &n_hits);
-        if (n_hits > 0) {
-            gfx_print(pos_line3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, 
+        if (n_hits > 0 && hits != NULL) {
+            gfx_print(pos_line3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
                       "Found: %d", n_hits);
-            gfx_print(pos_line4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, 
-                      "Last: %.4f MHz", (double)(hits[n_hits-1].freq_hz / 1e6f));
+            gfx_print(pos_line4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+                      "Last: %.4f MHz", (double)(hits[n_hits - 1].freq_hz / 1e6f));
+        } else {
+            gfx_print(pos_line3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+                      "RED -> Manual Freq");
         }
     } else {
-        // MODO NORMAL TETRA
-        gfx_print(pos_line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "TETRA MODE");
-        gfx_print(pos_line2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "233326");
-        gfx_print(pos_line3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "9280307");
+        gfx_print(pos_line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "TETRA MANUAL");
+        gfx_print(pos_line2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "P1: 390-392 MHz");
+        gfx_print(pos_line3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "P2: 420-423 MHz");
         gfx_print(pos_line4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "214-8 LA 4025");
     }
 }

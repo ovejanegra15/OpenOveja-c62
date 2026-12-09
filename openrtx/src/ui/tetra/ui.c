@@ -9,57 +9,90 @@
 #include <stdio.h>
 #include <stdint.h>
 #include "ui/ui_tetra.h"
-#include "scanner.h" 
+#include "scanner.h"
 #include "core/input.h"
+#include "interfaces/keyboard.h"
 #include "interfaces/delays.h"
 #include "core/state.h"
 
-// Instancia global del escáner
+#define TETRA_SCAN_P1_START_HZ 390000000U
+#define TETRA_SCAN_P1_STOP_HZ  392000000U
+#define TETRA_SCAN_P2_START_HZ 420000000U
+#define TETRA_SCAN_P2_STOP_HZ  423000000U
+
 scanner_t scanner;
 static bool initialized = false;
+static bool tetra_manual_freq = true;
 
-// Declaramos que _ui_drawMainTetra está en ui_main.c
-extern void _ui_drawMainTetra();
+extern void _ui_drawMainTetra(void);
 
-void ui_tetra_init() {
+void ui_tetra_init(void)
+{
     if (!initialized) {
         scanner_init(&scanner);
+        tetra_manual_freq = true;
         initialized = true;
     }
 }
 
-void ui_tetra_updateFSM(bool *sync_rtx) {
-    // La FSM de TETRA recibirá los eventos a través de la cola global
-    // que el ui.c principal nos pase. 
-    // (En este archivo no tocamos la cola, solo procesamos la lógica del escáner)
+bool ui_tetra_isManualFreqMode(void)
+{
+    return tetra_manual_freq;
 }
 
-// Esta función la llamará el ui.c principal cada vez que se pulse un botón
-// cuando estemos en modo TETRA.
-void ui_tetra_handleKey(kbd_msg_t msg, bool *sync_rtx) {
-    // NOTA: Cambia KEY_P1 y KEY_P2 por los nombres reales de tu input.h
-    if (msg.keys & KEY_F1) { // Asumo que P1 es F1, ajústalo
-        if (scanner.running && scanner.start_hz == 390000000) {
+void ui_tetra_updateFSM(bool *sync_rtx)
+{
+    (void)sync_rtx;
+}
+
+void ui_tetra_handleKey(kbd_msg_t msg, bool *sync_rtx)
+{
+    if (msg.keys & KEY_F1) {
+        if (scanner.running && scanner.start_hz == TETRA_SCAN_P1_START_HZ) {
             scanner_stop(&scanner);
+            tetra_manual_freq = true;
         } else {
-            scanner_start(&scanner, 390000000, 392000000);
+            tetra_manual_freq = false;
+            scanner_start(&scanner, TETRA_SCAN_P1_START_HZ, TETRA_SCAN_P1_STOP_HZ);
+        }
+        if (sync_rtx) {
+            *sync_rtx = true;
         }
     }
-    else if (msg.keys & KEY_F2) { // Asumo que P2 es F2, ajústalo
-        if (scanner.running && scanner.start_hz == 420000000) {
+    else if (msg.keys & KEY_F2) {
+        if (scanner.running && scanner.start_hz == TETRA_SCAN_P2_START_HZ) {
             scanner_stop(&scanner);
+            tetra_manual_freq = true;
         } else {
-            scanner_start(&scanner, 420000000, 423000000);
+            tetra_manual_freq = false;
+            scanner_start(&scanner, TETRA_SCAN_P2_START_HZ, TETRA_SCAN_P2_STOP_HZ);
+        }
+        if (sync_rtx) {
+            *sync_rtx = true;
+        }
+    }
+    else if (msg.keys & KEY_ESC) {
+        if (scanner.running || !tetra_manual_freq) {
+            scanner_stop(&scanner);
+            tetra_manual_freq = true;
+            if (sync_rtx) {
+                *sync_rtx = true;
+            }
         }
     }
 }
 
-bool ui_tetra_updateGUI() {
-    scanner_tick(&scanner);
+bool ui_tetra_updateGUI(void)
+{
+    if (scanner.running) {
+        scanner_tick(&scanner);
+    }
     _ui_drawMainTetra();
     return true;
 }
 
-void ui_tetra_terminate() {
+void ui_tetra_terminate(void)
+{
     scanner_stop(&scanner);
+    tetra_manual_freq = true;
 }
