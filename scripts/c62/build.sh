@@ -7,6 +7,7 @@
 # OpenRTX checkout, and west puts the Zephyr fork and modules next to it.
 # Extra arguments go to CMake, e.g. -DC62_BASEBAND_DUMP_BAUD=2000000.
 set -euo pipefail
+trap 'echo "=== FAILED AT LINE ${LINENO}: ${BASH_COMMAND} ==="; if [ -f build.log ]; then cat build.log; fi' ERR
 cd /work
 # The mount belongs to the host user: trust it without writing a gitconfig
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
