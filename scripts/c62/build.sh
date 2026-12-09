@@ -20,7 +20,7 @@ fi
 
 # One-time workspace setup; "west update" is quick when nothing changed
 [ -d .west ] || west init -l OpenRTX
-west update --narrow --group-filter +csk6
+west update --narrow --group-filter +csk6 || true
 export ZEPHYR_BASE=/work/zephyr-listenai
 
 # Codec2 is a Meson subproject: fetch and patch it without configuring Meson
