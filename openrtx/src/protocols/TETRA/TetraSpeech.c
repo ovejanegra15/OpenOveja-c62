@@ -52,6 +52,9 @@ static long long followLast;           /* rtx thread only, ms */
 static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
 
+/* Defined in TetraStatus.c: false for a slot of an E2EE call */
+bool tetraStatus_slotClear(uint8_t tn);
+
 static bool callIsEncrypted(void)
 {
     struct tetraStatus st;
@@ -202,6 +205,19 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
+
+    /* A slot showing the signalling of an E2EE call is never played */
+    if (t->time.tn >= 1 && t->time.tn <= 4
+        && !tetraStatus_slotClear(t->time.tn)) {
+        if (followTn == t->time.tn) {
+            followTn = 0;
+            pthread_mutex_lock(&queueMutex);
+            queueHead = queueCount = 0;
+            pthread_mutex_unlock(&queueMutex);
+        }
+        statOtherTs++;
+        return;
+    }
     
     if (callIsEncrypted()) {
         statOtherTs++; // Opcional: contamos que lo hemos ignorado
