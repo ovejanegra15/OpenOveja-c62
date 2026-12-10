@@ -43,13 +43,13 @@ typedef struct {
     bool tone_enabled;
 
     bool emergency;
-    struct settings settings;
+    settings_t settings;
     gps_t gps_data;
     bool gps_set_time;
     bool gpsDetected;
     bool backup_eflash;
     bool restore_eflash;
-    bool pttDisable;
+    bool txDisable;
     uint8_t step_index;
 } state_t;
 
@@ -96,6 +96,14 @@ void state_terminate();
  * Update radio state fetching data from device drivers.
  */
 void state_task();
+
+#ifdef CONFIG_NVM_SAVE_ON_CHANGE
+/**
+ * Number of times settings and VFO were saved since boot, by the periodic
+ * save that follows a change (CONFIG_NVM_SAVE_ON_CHANGE).
+ */
+extern uint32_t state_nvmSaves;
+#endif
 
 /**
  * Reset the fields of radio state containing user settings and VFO channel.

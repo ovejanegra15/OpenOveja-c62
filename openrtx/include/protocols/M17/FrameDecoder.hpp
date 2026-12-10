@@ -15,7 +15,6 @@
 #include <string>
 #include <array>
 #include "LinkSetupFrame.hpp"
-#include "Constants.hpp"
 #include "Viterbi.hpp"
 #include "StreamFrame.hpp"
 #include "PacketFrame.hpp"
@@ -54,14 +53,13 @@ public:
     void reset();
 
     /**
-     * Decode an M17 frame from its soft bits, one per coded bit, identifying
-     * its type from the sync word in the first 16 bits: 0x0000 is a confident
-     * 0, 0xFFFF a confident 1 (see Demodulator::getSoftFrame()).
+     * Decode an M17 frame, identifying its type. Frame data must contain the
+     * sync word in the first two bytes.
      *
-     * @param soft: soft bits of the frame.
+     * @param frame: byte array containing frame data.
      * @return the type of frame recognized.
      */
-    FrameType decodeFrame(const softFrame_t &soft);
+    FrameType decodeFrame(const frame_t &frame);
 
     /**
      * Get the latest Link Setup Frame decoded. Check of the validity of the
@@ -101,70 +99,57 @@ private:
      * distance exceeds a masimum absolute threshold the frame is declared of
      * unknown type.
      *
-     * @param soft: soft bits of the frame.
+     * @param syncWord: frame syncword.
      * @return frame type based on the given syncword.
      */
-    FrameType getFrameType(const softFrame_t &soft);
-
-    /**
-     * Read a payload bit of a frame in coded order, deinterleaving and
-     * decorrelating it, so the payload is never copied.
-     *
-     * @param soft: soft bits of the frame.
-     * @param pos: position in the payload, after deinterleaving.
-     * @return the soft bit, 0x0000 a confident 0 and 0xFFFF a confident 1.
-     */
-    uint16_t payloadBit(const softFrame_t &soft, const size_t pos);
+    FrameType getFrameType(const std::array<uint8_t, 2> &syncWord);
 
     /**
      * Decode Link Setup Frame data and update the internal LSF field with
      * the new frame data.
      *
-     * @param soft: soft bits of the frame.
+     * @param data: byte array containing frame data, without sync word.
      */
-    void decodeLSF(const softFrame_t &soft);
+    void decodeLSF(const std::array<uint8_t, 46> &data);
 
     /**
      * Decode stream data and update the internal LSF field with the new
      * frame data.
      *
-     * @param soft: soft bits of the frame.
+     * @param data: byte array containing frame data, without sync word.
      */
-    void decodeStream(const softFrame_t &soft);
+    void decodeStream(const std::array<uint8_t, 46> &data);
 
     /**
      * Decode packet data and update the internal packet frame field with the
      * new frame data.
      *
-     * @param soft: soft bits of the frame.
+     * @param data: byte array containing frame data, without sync word.
      */
-    void decodePacket(const softFrame_t &soft);
+    void decodePacket(const std::array<uint8_t, 46> &data);
 
     /**
      * Decode a LICH block.
      *
      * @param segment: byte array where to store the decoded Link Setup Frame
      * segment. The last byte contains the segment number.
-     * @param soft: soft bits of the stream frame, whose payload starts with
-     * the LICH block.
+     * @param lich: LICH block to be decoded.
      * @return true when the LICH block is successfully decoded.
      */
-    bool decodeLich(std::array<uint8_t, 6> &segment, const softFrame_t &soft);
-
-    static constexpr size_t SYNC_BITS = 2 * SYNCWORD_SYMBOLS;
-    static constexpr size_t LICH_BITS = 8 * sizeof(lich_t);
-    static constexpr size_t LICH_BLOCKS = 4;
-    static constexpr size_t PAYLOAD_BITS = (2 * FRAME_SYMBOLS) - SYNC_BITS;
-    static constexpr size_t STREAM_BITS = PAYLOAD_BITS - LICH_BITS;
-    static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
-    static constexpr uint16_t MAX_STREAM_BIT_ERRORS = 20;
+    bool decodeLich(std::array<uint8_t, 6> &segment, const lich_t &lich);
 
     uint8_t lsfSegmentMap;      ///< Bitmap for LSF reassembly from LICH
     LinkSetupFrame lsf;         ///< Latest LSF received.
     LinkSetupFrame lsfFromLich; ///< LSF assembled from LICH segments.
     StreamFrame streamFrame;    ///< Latest stream dat frame received.
     PacketFrame packetFrame;    ///< Latest packet data frame received.
-    SoftViterbi viterbi;        ///< Soft-decision Viterbi decoder.
+    HardViterbi viterbi;        ///< Viterbi decoder.
+
+    ///< Maximum allowed hamming distance when determining the frame type.
+    static constexpr uint8_t MAX_SYNC_HAMM_DISTANCE = 4;
+
+    ///< Maximum number of corrected bit errors allowed in a stream frame.
+    static constexpr uint16_t MAX_VITERBI_ERRORS = 15;
 };
 
 } // namespace M17
