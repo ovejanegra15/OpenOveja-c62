@@ -50,21 +50,6 @@ static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
 static uint8_t followTn;               /* rtx thread only, 0 = none */
 static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
 
-/*
- * Quality of each timeslot, from the speech frames that pass their CRC.
- * A slot of an air-encrypted call decodes almost no frame; a clear one most.
- * Only a slot of good quality is followed. Slots not followed are decoded now
- * and then, to keep their quality up to date. rtx thread only.
- */
-#define Q_LOCK 160         /* 0..254: quality to start following a slot */
-#define Q_KEEP 96          /* below this a followed slot is let go */
-#define Q_SAMPLES 4        /* slot pairs decoded before a slot can be followed */
-#define PROBE_EVERY 4      /* Slots not followed: decode one of this many */
-#define SLOT_STALE_MS 3000 /* A slot silent this long starts afresh */
-static uint8_t slotQ[5];       /* Timeslots 1..4 */
-static uint8_t slotN[5];       /* Pairs decoded, saturating */
-static uint8_t slotSkip[5];
-static long long slotSeen[5];
 static long long followLast;           /* rtx thread only, ms */
 static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
@@ -184,9 +169,6 @@ void tetraSpeech_start(void)
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
     followTn = 0;
-    memset(slotQ, 0, sizeof(slotQ));
-    memset(slotN, 0, sizeof(slotN));
-    memset(slotSeen, 0, sizeof(slotSeen));
     stopRequest = false;
 
     pthread_attr_init(&attr);
@@ -273,6 +255,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             queueHead = queueCount = 0;
             pthread_mutex_unlock(&queueMutex);
         }
+        struct tetraStatus fst;
+        tetra_getStatus(&fst);
+        if (!fst.call || fst.talker == 0)
+            return; /* No talker shown: nothing clear is being said */
         followLast = getTick();
         struct tetra_speech fsp;
         tetra_speech_decode(&channelWs, t, &fsp);
@@ -306,66 +292,20 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (!st.call || st.callDst == 0 || st.talker == 0 || t->encrypted || (t->talker_ssi != 0 && t->talker_ssi != st.talker))
         return;
 
-    uint8_t tn = t->time.tn;
-    if (tn < 1 || tn > 4)
-        return;
-
     long long now = getTick();
-    if (followTn != 0 && now - followLast >= FOLLOW_HOLD_MS) {
-        followTn = 0; /* The followed slot went silent */
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
+    if (followTn != 0 && t->time.tn != followTn) {
+        /* Another slot: only after the followed one has been silent a while */
+        if (now - followLast < FOLLOW_HOLD_MS || t->talker_ssi == 0)
+            return;
     }
-    if (now - slotSeen[tn] > SLOT_STALE_MS) {
-        slotQ[tn] = 0;
-        slotN[tn] = 0;
-        slotSkip[tn] = 0;
+    if (followTn == 0 || t->time.tn == followTn) {
+        followTn = t->time.tn;
+        followLast = now;
     }
-    slotSeen[tn] = now;
-
-    /* Another slot than the followed one: only keep its quality up to date */
-    if (followTn != 0 && tn != followTn && ++slotSkip[tn] < PROBE_EVERY)
-        return;
-    slotSkip[tn] = 0;
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
-
-    int sample = ((sp.bfi[0] ? 0 : 1) + (sp.bfi[1] ? 0 : 1)) * 127;
-    if (slotN[tn] == 0)
-        slotQ[tn] = (uint8_t)sample;
-    else
-        slotQ[tn] = (uint8_t)((int)slotQ[tn] + (sample - (int)slotQ[tn]) / 8);
-    if (slotN[tn] < 255)
-        slotN[tn]++;
-
-    if (tn != followTn) {
-        /* Follow a slot once its frames are known to decode well */
-        if (followTn != 0 || slotN[tn] < Q_SAMPLES || slotQ[tn] < Q_LOCK)
-            return;
-        followTn = tn;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-    }
-    followLast = now;
-    if (slotN[tn] >= 8 && slotQ[tn] < Q_KEEP) {
-        followTn = 0; /* It was a slot that does not decode: let go */
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
-        return;
-    }
-
     pushFrames(&sp);
-}
-
-/** Quality of the four timeslots, 0..254, for the diagnostics. */
-void tetraSpeech_quality(uint8_t q[4])
-{
-    for (int i = 0; i < 4; i++)
-        q[i] = slotQ[i + 1];
 }
 
 void tetraSpeech_playStats(uint32_t *played, uint32_t *busy, uint32_t *noStream,
@@ -412,11 +352,6 @@ void tetraSpeech_stop(void)
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     (void)t;
-}
-
-void tetraSpeech_quality(uint8_t q[4])
-{
-    q[0] = q[1] = q[2] = q[3] = 0;
 }
 
 void tetraSpeech_setSlot(uint8_t tn)

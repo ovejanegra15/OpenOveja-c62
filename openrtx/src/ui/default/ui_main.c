@@ -148,7 +148,7 @@ static void _ui_drawTetraInfo(void)
         } else {
             const char *voice = ts.voice ? "Voice" : "Idle";
             /* TETRA diagnostics (temporary): changes every 2.5 s */
-            tetraStatus_debug(a, sizeof(a), (unsigned)((getTick() / 2500) % 4));
+            tetraStatus_debug(a, sizeof(a), (unsigned)((getTick() / 2500) % 3));
             if (tetraSpeech_slot() != 0)
                 snprintf(b, sizeof(b), "%s TS%u", voice,
                          (unsigned)tetraSpeech_slot());
