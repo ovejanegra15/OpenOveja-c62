@@ -30,7 +30,7 @@ static long long lastVoice;       /* Tick of the last traffic slot */
  * traffic matching a call event that names the talker, or by a call event
  * that assigns the slot (timeslots) and names the talker. All under statusMutex.
  */
-#define TETRA_REQUIRE_ID 1 /* 0: only refuse what is known to be encrypted */
+#define TETRA_REQUIRE_ID 0 /* 0: only refuse what is known to be encrypted */
 #define IDENT_HOLD_MS 4000 /* A slot stays identified this long */
 #define E2EE_HOLD_MS 15000
 static long long identUntil[4];
