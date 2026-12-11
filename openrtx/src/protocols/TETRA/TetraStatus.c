@@ -56,6 +56,8 @@ static uint32_t dbgSlots[4], dbgIdent[4], dbgStolenU[4], dbgRefused;
 static uint8_t dbgCallUm, dbgCallTs;
 static uint32_t dbgCallSrc;
 
+void tetraSpeech_quality(uint8_t q[4]);
+
 /** Call event: remember who talks on which usage marker and timeslot. */
 static void noteCall(const struct tetra_call *c)
 {
@@ -161,20 +163,14 @@ void tetraStatus_debug(char *buf, size_t len, unsigned page)
         snprintf(buf, len, "c %u %u %u %u", (unsigned)dbgSlots[0],
                  (unsigned)dbgSlots[1], (unsigned)dbgSlots[2],
                  (unsigned)dbgSlots[3]);
-    else if (page == 1)
-        snprintf(buf, len, "i %u %u %u %u", (unsigned)dbgIdent[0],
-                 (unsigned)dbgIdent[1], (unsigned)dbgIdent[2],
-                 (unsigned)dbgIdent[3]);
-    else if (page == 2)
+    else if (page == 1) {
+        uint8_t q[4];
+        tetraSpeech_quality(q);
+        snprintf(buf, len, "q %u %u %u %u", q[0], q[1], q[2], q[3]);
+    } else if (page == 2)
         snprintf(buf, len, "u %u %u %u %u", (unsigned)dbgStolenU[0],
                  (unsigned)dbgStolenU[1], (unsigned)dbgStolenU[2],
                  (unsigned)dbgStolenU[3]);
-    else if (page == 3)
-        snprintf(buf, len, "m %u %u %u %u", lastUm[0], lastUm[1], lastUm[2],
-                 lastUm[3]);
-    else if (page == 4)
-        snprintf(buf, len, "k m%u t%u s%u", dbgCallUm, dbgCallTs,
-                 (unsigned)dbgCallSrc);
     else
         snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
                  (unsigned)frames, (unsigned)bad, (unsigned)played);
