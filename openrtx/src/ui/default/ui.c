@@ -101,6 +101,16 @@ extern void _ui_drawSettingsM17(ui_state_t* ui_state);
 extern void _ui_drawSettingsFM(ui_state_t* ui_state);
 #ifdef CONFIG_TETRA_AFC
 extern void _ui_drawSettingsTetra(ui_state_t* ui_state);
+extern void tetraSpeech_setSlot(uint8_t tn);
+extern uint8_t tetraSpeech_slot(void);
+
+/* TETRA timeslot played: 0 = automatic, 1..4 = that slot only */
+static void _ui_tetraSlotStep(bool forward)
+{
+    uint8_t s = tetraSpeech_slot();
+    s = forward ? (s + 1) % 5 : (s + 4) % 5;
+    tetraSpeech_setSlot(s);
+}
 #endif
 extern void _ui_drawSettingsVoicePrompts(ui_state_t* ui_state);
 extern void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state);
@@ -184,6 +194,7 @@ const char * settings_m17_items[] =
 const char *settings_tetra_items[] =
 {
     "AFC",
+    "Slot",
 };
 #endif
 
@@ -2487,6 +2498,17 @@ void ui_updateFSM(bool *sync_rtx)
                                      msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
+                        case T_SLOT:
+                            if (msg.keys & KEY_RIGHT || msg.keys & KEY_DOWN ||
+                                msg.keys & KNOB_RIGHT)
+                                _ui_tetraSlotStep(true);
+                            else if (msg.keys & KEY_LEFT || msg.keys & KEY_UP ||
+                                     msg.keys & KNOB_LEFT)
+                                _ui_tetraSlotStep(false);
+                            else if (msg.keys & KEY_ENTER ||
+                                     msg.keys & KEY_ESC)
+                                ui_state.edit_mode = false;
+                            break;
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2499,6 +2521,8 @@ void ui_updateFSM(bool *sync_rtx)
                     if (ui_state.menu_selected == T_AFC)
                         state.settings.tetraAfcOff =
                             !state.settings.tetraAfcOff;
+                    else if (ui_state.menu_selected == T_SLOT)
+                        _ui_tetraSlotStep(msg.keys & KEY_RIGHT);
                 }
                 else if (msg.keys & KEY_ENTER)
                     ui_state.edit_mode = true;

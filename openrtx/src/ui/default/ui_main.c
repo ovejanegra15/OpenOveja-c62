@@ -102,6 +102,7 @@ static void _ui_formatDmo(char *buf, size_t len, const struct tetraStatus *ts)
  * on line 2 otherwise.
  */
 void tetraStatus_debug(char *buf, size_t len, unsigned page);
+uint8_t tetraSpeech_slot(void);
 
 static void _ui_drawTetraInfo(void)
 {
@@ -148,7 +149,11 @@ static void _ui_drawTetraInfo(void)
             const char *voice = ts.voice ? "Voice" : "Idle";
             /* TETRA diagnostics (temporary): changes every 2.5 s */
             tetraStatus_debug(a, sizeof(a), (unsigned)((getTick() / 2500) % 4));
-            snprintf(b, sizeof(b), "%s", voice);
+            if (tetraSpeech_slot() != 0)
+                snprintf(b, sizeof(b), "%s TS%u", voice,
+                         (unsigned)tetraSpeech_slot());
+            else
+                snprintf(b, sizeof(b), "%s", voice);
             const char *state[] = { a, b };
             _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 2);
         }

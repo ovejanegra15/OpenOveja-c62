@@ -48,6 +48,7 @@ static volatile uint32_t playBusy;     /* Speaker path refused */
 static volatile uint32_t playNoStream; /* Output stream did not start */
 static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
 static uint8_t followTn;               /* rtx thread only, 0 = none */
+static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
 
 /*
  * Quality of each timeslot, from the speech frames that pass their CRC.
@@ -220,10 +221,64 @@ void tetraSpeech_stop(void)
 #endif
 }
 
+/** Queue the good frames of a decoded slot for the playback thread. */
+static void pushFrames(const struct tetra_speech *sp)
+{
+    pthread_mutex_lock(&queueMutex);
+    for (int i = 0; i < 2; i++) {
+        /* On overflow drop the oldest frame */
+        if (queueCount == QUEUE_FRAMES) {
+            queueHead = (queueHead + 1) % QUEUE_FRAMES;
+            queueCount--;
+        }
+        if (sp->bfi[i]) {
+            statBad++;
+            continue;
+        }
+        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
+        memcpy(f->bits, sp->bits[i], OA_FRAME_BITS);
+        f->bfi = 0;
+        queueCount++;
+        statFrames++;
+    }
+    pthread_mutex_unlock(&queueMutex);
+}
+
+void tetraSpeech_setSlot(uint8_t tn)
+{
+    forcedTn = tn <= 4 ? tn : 0;
+    followTn = 0;
+}
+
+uint8_t tetraSpeech_slot(void)
+{
+    return forcedTn;
+}
+
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
+
+    /* Timeslot chosen by hand: play it, and only it, whatever else is seen */
+    uint8_t force = forcedTn;
+    if (force != 0) {
+        if (t->time.tn != force) {
+            statOtherTs++;
+            return;
+        }
+        if (followTn != force) {
+            followTn = force;
+            pthread_mutex_lock(&queueMutex);
+            queueHead = queueCount = 0;
+            pthread_mutex_unlock(&queueMutex);
+        }
+        followLast = getTick();
+        struct tetra_speech fsp;
+        tetra_speech_decode(&channelWs, t, &fsp);
+        pushFrames(&fsp);
+        return;
+    }
 
     /* A slot showing the signalling of an E2EE call is never played */
     if (t->time.tn >= 1 && t->time.tn <= 4
@@ -303,24 +358,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
-    pthread_mutex_lock(&queueMutex);
-    for (int i = 0; i < 2; i++) {
-        /* On overflow drop the oldest frame */
-        if (queueCount == QUEUE_FRAMES) {
-            queueHead = (queueHead + 1) % QUEUE_FRAMES;
-            queueCount--;
-        }
-        if (sp.bfi[i]) {
-            statBad++;
-            continue;
-        }
-        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
-        memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
-        f->bfi = 0;
-        queueCount++;
-        statFrames++;
-    }
-    pthread_mutex_unlock(&queueMutex);
+    pushFrames(&sp);
 }
 
 /** Quality of the four timeslots, 0..254, for the diagnostics. */
@@ -379,6 +417,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 void tetraSpeech_quality(uint8_t q[4])
 {
     q[0] = q[1] = q[2] = q[3] = 0;
+}
+
+void tetraSpeech_setSlot(uint8_t tn)
+{
+    (void)tn;
+}
+
+uint8_t tetraSpeech_slot(void)
+{
+    return 0;
 }
 
 #endif /* CONFIG_TETRA_SPEECH */
