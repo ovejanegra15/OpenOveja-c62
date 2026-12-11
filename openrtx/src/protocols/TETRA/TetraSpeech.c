@@ -21,7 +21,8 @@
 
 #define QUEUE_FRAMES 16     /* 480 ms */
 #define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
-#define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
+#define SILENCE_FRAMES 20   /* About 600 ms of 30 ms frames */
+#define MAX_BAD_RUN 4       /* Bad frames concealed in a row; more is not speech */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
 
@@ -130,16 +131,13 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            if (f.bfi) {
-                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            } else {
-                oa_dec_frame(&decoder, f.bits, f.bfi, out);
-            }
+            /* A bad frame is concealed by the decoder (f.bfi), not skipped */
+            oa_dec_frame(&decoder, f.bits, f.bfi, out);
             playFrames++;
             silence = 0;
         } else {
             memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            silence = SILENCE_FRAMES;
+            silence++;
         }
         outputStream_sync(stream, true);
     }
@@ -203,25 +201,42 @@ void tetraSpeech_stop(void)
 #endif
 }
 
-/** Queue the good frames of a decoded slot for the playback thread. */
+/**
+ * Queue the frames of a decoded slot for the playback thread. A bad frame in
+ * the middle of speech is queued too, flagged, so that the decoder conceals
+ * it and the timing holds. Not at the start of speech, and not many in a row.
+ */
 static void pushFrames(const struct tetra_speech *sp)
 {
+    static unsigned badRun;
+
     pthread_mutex_lock(&queueMutex);
     for (int i = 0; i < 2; i++) {
+        bool bad = sp->bfi[i];
+        if (bad) {
+            statBad++;
+            if (queueCount == 0 || badRun >= MAX_BAD_RUN) {
+                badRun++;
+                continue;
+            }
+            badRun++;
+        } else {
+            badRun = 0;
+        }
         /* On overflow drop the oldest frame */
         if (queueCount == QUEUE_FRAMES) {
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
-        if (sp->bfi[i]) {
-            statBad++;
-            continue;
-        }
         struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
-        memcpy(f->bits, sp->bits[i], OA_FRAME_BITS);
-        f->bfi = 0;
+        if (bad)
+            memset(f->bits, 0, OA_FRAME_BITS);
+        else
+            memcpy(f->bits, sp->bits[i], OA_FRAME_BITS);
+        f->bfi = bad;
         queueCount++;
-        statFrames++;
+        if (!bad)
+            statFrames++;
     }
     pthread_mutex_unlock(&queueMutex);
 }
@@ -255,10 +270,6 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             queueHead = queueCount = 0;
             pthread_mutex_unlock(&queueMutex);
         }
-        struct tetraStatus fst;
-        tetra_getStatus(&fst);
-        if (!fst.call || fst.talker == 0)
-            return; /* No talker shown: nothing clear is being said */
         followLast = getTick();
         struct tetra_speech fsp;
         tetra_speech_decode(&channelWs, t, &fsp);
