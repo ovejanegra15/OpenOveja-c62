@@ -67,7 +67,7 @@ static uint32_t lastCrc; /* CRC passes the demodulator was told of */
  * mostly the radio's own (crystal, filters).
  */
 #define AFC_PERIOD_MS 1000
-#define AFC_GAIN 4
+#define AFC_GAIN 3
 #define AFC_STEP_MAX 600 /* Hz per period for faster carrier lock on C62 */
 #define AFC_DEADBAND 25  /* Hz of mean reading */
 #define AFC_RANGE 4000   /* Hz, either way: the C62 decodes about 4 kHz off */
