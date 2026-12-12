@@ -147,7 +147,7 @@ static void _ui_drawTetraInfo(void)
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else if (ts.voice && hasIds) {
-            tetraStatus_debug(b, sizeof(b), 3);
+            tetraStatus_debug(b, sizeof(b), 9);
             const char *state[] = { b };
             _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 1);
         } else {
