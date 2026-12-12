@@ -134,7 +134,7 @@ bool tetraStatus_slotClear(uint8_t tn)
     if (tn >= 1 && tn <= 4) {
         long long now = getTick();
         ok = now >= e2eeUntil[tn - 1];
-#if TETRA_REQUIRE_ID
+#if 0
         ok = ok && now < identUntil[tn - 1];
 #endif
     }
