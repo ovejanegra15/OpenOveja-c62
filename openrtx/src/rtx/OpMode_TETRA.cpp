@@ -66,9 +66,9 @@ static uint32_t lastCrc; /* CRC passes the demodulator was told of */
  * loop gain allows for it. The offset found is kept across retunes: it is
  * mostly the radio's own (crystal, filters).
  */
-#define AFC_PERIOD_MS 2000
+#define AFC_PERIOD_MS 1000
 #define AFC_GAIN 3       /* Hz of correction per Hz of mean reading */
-#define AFC_STEP_MAX 300 /* Hz per period */
+#define AFC_STEP_MAX 600 /* Hz per period for faster carrier lock on C62 */
 #define AFC_DEADBAND 25  /* Hz of mean reading */
 #define AFC_RANGE 4000   /* Hz, either way: the C62 decodes about 4 kHz off */
 #define AFC_CRC_RECENT_MS 1000
@@ -509,3 +509,4 @@ void tetra_requestReset(bool seedEqualizer)
     eqSeed = seedEqualizer;
     resetRequest = true;
 }
+
