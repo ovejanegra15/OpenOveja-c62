@@ -56,9 +56,9 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  * Only a slot of good quality is followed. Slots not followed are decoded now
  * and then, to keep their quality up to date. rtx thread only.
  */
-#define Q_LOCK 160         /* 0..254: quality to start following a slot */
+#define Q_LOCK 127         /* Lock onto clear timeslot once at least one frame decodes cleanly */
 #define Q_KEEP 96          /* below this a followed slot is let go */
-#define Q_SAMPLES 4        /* slot pairs decoded before a slot can be followed */
+#define Q_SAMPLES 2        /* Follow clear slot faster with less initial clipping */
 #define PROBE_EVERY 4      /* Slots not followed: decode one of this many */
 #define SLOT_STALE_MS 3000 /* A slot silent this long starts afresh */
 static uint8_t slotQ[5];       /* Timeslots 1..4 */
@@ -308,10 +308,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     long long now = getTick();
     if (followTn != 0 && now - followLast >= FOLLOW_HOLD_MS) {
-        followTn = 0; /* The followed slot went silent */
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
+        followTn = 0; /* Keep already-queued frames so audio does not chop */
     }
     if (now - slotSeen[tn] > SLOT_STALE_MS) {
         slotQ[tn] = 0;
@@ -337,13 +334,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         slotN[tn]++;
 
     if (tn != followTn) {
-        /* Follow a slot once its frames are known to decode well */
-        if (followTn != 0 || slotN[tn] < Q_SAMPLES || slotQ[tn] < Q_LOCK)
+        bool clearCallLocked = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && !sp.bfi[0]);
+        if (followTn != 0 || (!clearCallLocked && (slotN[tn] < Q_SAMPLES || slotQ[tn] < Q_LOCK)))
             return;
         followTn = tn;
-        pthread_mutex_lock(&queueMutex);
-        queueHead = queueCount = 0;
-        pthread_mutex_unlock(&queueMutex);
     }
     followLast = now;
     if (slotN[tn] >= 8 && slotQ[tn] < Q_KEEP) {
@@ -426,6 +420,7 @@ uint8_t tetraSpeech_slot(void)
 }
 
 #endif /* CONFIG_TETRA_SPEECH */
+
 
 
 
