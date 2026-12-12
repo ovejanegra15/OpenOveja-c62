@@ -143,7 +143,7 @@ static void _ui_drawTetraInfo(void)
         // Call state: "Voz" with GSSI + ISSI, "encrypte" on encrypted/unidentified traffic, "idle" when quiet
         bool hasIds = (ts.talker != 0 && ts.callDst != 0);
         if (ts.callEncrypted || (ts.voice && !hasIds)) {
-            const char *enc[] = { "encrypte" };
+            const char *enc[] = { "ecrypted" };
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else if (ts.voice && hasIds) {
@@ -660,4 +660,5 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 
     _ui_drawMainBottom();
 }
+
 

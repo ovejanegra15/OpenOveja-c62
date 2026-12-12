@@ -20,7 +20,7 @@
 #include "interfaces/delays.h"
 
 #define QUEUE_FRAMES 16     /* 480 ms */
-#define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
+#define PREBUFFER_FRAMES 6  /* 180 ms: smoother jitter buffer for clearer voice */
 #define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
@@ -145,11 +145,7 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            if (f.bfi) {
-                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            } else {
-                oa_dec_frame(&decoder, f.bits, f.bfi, out);
-            }
+            oa_dec_frame(&decoder, f.bits, f.bfi, out);
             playFrames++;
             silence = 0;
         } else {
@@ -430,5 +426,6 @@ uint8_t tetraSpeech_slot(void)
 }
 
 #endif /* CONFIG_TETRA_SPEECH */
+
 
 
