@@ -30,7 +30,7 @@ static long long lastVoice;       /* Tick of the last traffic slot */
  * traffic matching a call event that names the talker, or by a call event
  * that assigns the slot (timeslots) and names the talker. All under statusMutex.
  */
-#define TETRA_REQUIRE_ID 0 /* 0: only refuse what is known to be encrypted */
+#define TETRA_REQUIRE_ID 1 /* 1: require identified talker to avoid encrypted whistles */
 #define IDENT_HOLD_MS 4000 /* A slot stays identified this long */
 #define E2EE_HOLD_MS 15000
 static long long identUntil[4];
@@ -135,7 +135,7 @@ bool tetraStatus_slotClear(uint8_t tn)
         long long now = getTick();
         ok = now >= e2eeUntil[tn - 1];
 #if TETRA_REQUIRE_ID
-        ok = ok && (int32_t)(identUntil[tn - 1] - now) > 0;
+        ok = ok && now < identUntil[tn - 1];
 #endif
     }
     if (!ok)
@@ -385,4 +385,5 @@ bool tetraStatus_sync(void)
     pthread_mutex_unlock(&statusMutex);
     return sync;
 }
+
 

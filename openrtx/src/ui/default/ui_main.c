@@ -140,22 +140,23 @@ static void _ui_drawTetraInfo(void)
         const char *cell[] = { a, b };
         _ui_printFit(layout.line3_pos, layout.line3_font, pad, cell, 2);
 
-        // Call state
-        if (ts.callEncrypted) {
-            const char *enc[] = { "Encrypted" };
+        // Call state: "Voz" with GSSI + ISSI, "encrypte" on encrypted/unidentified traffic, "idle" when quiet
+        bool hasIds = (ts.talker != 0 && ts.callDst != 0);
+        if (ts.callEncrypted || (ts.voice && !hasIds)) {
+            const char *enc[] = { "encrypte" };
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
-        } else {
-            const char *voice = ts.voice ? "Voice" : "Idle";
-            /* TETRA diagnostics (temporary): changes every 2.5 s */
-            tetraStatus_debug(a, sizeof(a), (unsigned)((getTick() / 2500) % 4));
+        } else if (ts.voice && hasIds) {
             if (tetraSpeech_slot() != 0)
-                snprintf(b, sizeof(b), "%s TS%u", voice,
+                snprintf(b, sizeof(b), "Voz TS%u",
                          (unsigned)tetraSpeech_slot());
             else
-                snprintf(b, sizeof(b), "%s", voice);
-            const char *state[] = { a, b };
-            _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 2);
+                snprintf(b, sizeof(b), "Voz");
+            const char *state[] = { b };
+            _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 1);
+        } else {
+            const char *state[] = { "idle" };
+            _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 1);
         }
         return;
     }
@@ -659,3 +660,4 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 
     _ui_drawMainBottom();
 }
+

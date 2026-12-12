@@ -303,7 +303,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetraStatus st;
     tetra_getStatus(&st);
-    if (t->encrypted || (st.talker != 0 && t->talker_ssi != 0 && t->talker_ssi != st.talker))
+    if (!st.call || st.callEncrypted || st.callDst == 0 || st.talker == 0 || t->encrypted || (t->talker_ssi != 0 && t->talker_ssi != st.talker))
         return;
 
     uint8_t tn = t->time.tn;
@@ -430,4 +430,5 @@ uint8_t tetraSpeech_slot(void)
 }
 
 #endif /* CONFIG_TETRA_SPEECH */
+
 
