@@ -451,8 +451,6 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
 #endif
 
 #ifdef CONFIG_TETRA_AFC
-extern uint8_t tetraSpeech_slot(void);
-
 int _ui_getTetraEntryName(char *buf, uint8_t max_len, uint8_t index)
 {
     if (index >= settings_tetra_num)
@@ -473,14 +471,6 @@ int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
                       last_state.settings.tetraAfcOff ? currentLanguage->off
                                                       : currentLanguage->on);
             break;
-        case T_SLOT: {
-            uint8_t s = tetraSpeech_slot();
-            if (s == 0)
-                sniprintf(buf, max_len, "Auto");
-            else
-                sniprintf(buf, max_len, "TS%u", (unsigned)s);
-            break;
-        }
     }
 
     return 0;

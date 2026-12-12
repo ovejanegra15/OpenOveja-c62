@@ -154,8 +154,7 @@ enum settingsM17Items
 #ifdef CONFIG_TETRA_AFC
 enum settingsTetraItems
 {
-    T_AFC = 0,
-    T_SLOT
+    T_AFC = 0
 };
 #endif
 

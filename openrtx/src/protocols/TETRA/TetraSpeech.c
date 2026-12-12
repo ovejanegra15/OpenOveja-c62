@@ -21,8 +21,7 @@
 
 #define QUEUE_FRAMES 16     /* 480 ms */
 #define PREBUFFER_FRAMES 5  /* 150 ms: frame 18 leaves a 113 ms gap */
-#define SILENCE_FRAMES 20   /* About 600 ms of 30 ms frames */
-#define MAX_BAD_RUN 4       /* Bad frames concealed in a row; more is not speech */
+#define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
 
@@ -49,14 +48,9 @@ static volatile uint32_t playBusy;     /* Speaker path refused */
 static volatile uint32_t playNoStream; /* Output stream did not start */
 static volatile uint32_t playNoBuffer; /* No output buffer: burst cut */
 static uint8_t followTn;               /* rtx thread only, 0 = none */
-static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
-
 static long long followLast;           /* rtx thread only, ms */
 static oa_dec_t decoder;               /* Playback thread only */
 static stream_sample_t pcm[2 * OA_FRAME_SAMPLES];
-
-/* Defined in TetraStatus.c: false for a slot of an E2EE call */
-bool tetraStatus_slotClear(uint8_t tn);
 
 static bool callIsEncrypted(void)
 {
@@ -131,13 +125,16 @@ static void playBurst(void)
 
         struct frame f;
         if (pop(&f)) {
-            /* A bad frame is concealed by the decoder (f.bfi), not skipped */
-            oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            if (f.bfi) {
+                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
+            } else {
+                oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            }
             playFrames++;
             silence = 0;
         } else {
             memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
-            silence++;
+            silence = SILENCE_FRAMES;
         }
         outputStream_sync(stream, true);
     }
@@ -201,94 +198,10 @@ void tetraSpeech_stop(void)
 #endif
 }
 
-/**
- * Queue the frames of a decoded slot for the playback thread. A bad frame in
- * the middle of speech is queued too, flagged, so that the decoder conceals
- * it and the timing holds. Not at the start of speech, and not many in a row.
- */
-static void pushFrames(const struct tetra_speech *sp)
-{
-    static unsigned badRun;
-
-    pthread_mutex_lock(&queueMutex);
-    for (int i = 0; i < 2; i++) {
-        bool bad = sp->bfi[i];
-        if (bad) {
-            statBad++;
-            if (queueCount == 0 || badRun >= MAX_BAD_RUN) {
-                badRun++;
-                continue;
-            }
-            badRun++;
-        } else {
-            badRun = 0;
-        }
-        /* On overflow drop the oldest frame */
-        if (queueCount == QUEUE_FRAMES) {
-            queueHead = (queueHead + 1) % QUEUE_FRAMES;
-            queueCount--;
-        }
-        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
-        if (bad)
-            memset(f->bits, 0, OA_FRAME_BITS);
-        else
-            memcpy(f->bits, sp->bits[i], OA_FRAME_BITS);
-        f->bfi = bad;
-        queueCount++;
-        if (!bad)
-            statFrames++;
-    }
-    pthread_mutex_unlock(&queueMutex);
-}
-
-void tetraSpeech_setSlot(uint8_t tn)
-{
-    forcedTn = tn <= 4 ? tn : 0;
-    followTn = 0;
-}
-
-uint8_t tetraSpeech_slot(void)
-{
-    return forcedTn;
-}
-
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
-
-    /* Timeslot chosen by hand: play it, and only it, whatever else is seen */
-    uint8_t force = forcedTn;
-    if (force != 0) {
-        if (t->time.tn != force) {
-            statOtherTs++;
-            return;
-        }
-        if (followTn != force) {
-            followTn = force;
-            pthread_mutex_lock(&queueMutex);
-            queueHead = queueCount = 0;
-            pthread_mutex_unlock(&queueMutex);
-        }
-        followLast = getTick();
-        struct tetra_speech fsp;
-        tetra_speech_decode(&channelWs, t, &fsp);
-        pushFrames(&fsp);
-        return;
-    }
-
-    /* A slot showing the signalling of an E2EE call is never played */
-    if (t->time.tn >= 1 && t->time.tn <= 4
-        && !tetraStatus_slotClear(t->time.tn)) {
-        if (followTn == t->time.tn) {
-            followTn = 0;
-            pthread_mutex_lock(&queueMutex);
-            queueHead = queueCount = 0;
-            pthread_mutex_unlock(&queueMutex);
-        }
-        statOtherTs++;
-        return;
-    }
     
     if (callIsEncrypted()) {
         statOtherTs++; // Opcional: contamos que lo hemos ignorado
@@ -304,9 +217,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     long long now = getTick();
+    if (st.talker == 0) {
+        followTn = 0;
+    }
     if (followTn != 0 && t->time.tn != followTn) {
-        /* Another slot: only after the followed one has been silent a while */
-        if (now - followLast < FOLLOW_HOLD_MS || t->talker_ssi == 0)
+        if ((now - followLast < FOLLOW_HOLD_MS) || t->talker_ssi == 0)
             return;
     }
     if (followTn == 0 || t->time.tn == followTn) {
@@ -316,7 +231,25 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     struct tetra_speech sp;
     tetra_speech_decode(&channelWs, t, &sp);
-    pushFrames(&sp);
+
+    pthread_mutex_lock(&queueMutex);
+    for (int i = 0; i < 2; i++) {
+        /* On overflow drop the oldest frame */
+        if (queueCount == QUEUE_FRAMES) {
+            queueHead = (queueHead + 1) % QUEUE_FRAMES;
+            queueCount--;
+        }
+        if (sp.bfi[i]) {
+            statBad++;
+            continue;
+        }
+        struct frame *f = &queue[(queueHead + queueCount) % QUEUE_FRAMES];
+        memcpy(f->bits, sp.bits[i], OA_FRAME_BITS);
+        f->bfi = 0;
+        queueCount++;
+        statFrames++;
+    }
+    pthread_mutex_unlock(&queueMutex);
 }
 
 void tetraSpeech_playStats(uint32_t *played, uint32_t *busy, uint32_t *noStream,
@@ -363,16 +296,6 @@ void tetraSpeech_stop(void)
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     (void)t;
-}
-
-void tetraSpeech_setSlot(uint8_t tn)
-{
-    (void)tn;
-}
-
-uint8_t tetraSpeech_slot(void)
-{
-    return 0;
 }
 
 #endif /* CONFIG_TETRA_SPEECH */
