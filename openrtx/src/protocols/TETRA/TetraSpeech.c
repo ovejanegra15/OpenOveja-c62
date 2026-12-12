@@ -20,8 +20,8 @@
 #include "interfaces/delays.h"
 
 #define QUEUE_FRAMES 16     /* 480 ms */
-#define PREBUFFER_FRAMES 6  /* 180 ms: smoother jitter buffer for clearer voice */
-#define SILENCE_FRAMES 34   /* About one second of 30 ms frames */
+#define PREBUFFER_FRAMES 8  /* 240 ms: smoother jitter buffer */
+#define SILENCE_FRAMES 50   /* ~1.5 s of 30 ms frames */
 #define THREAD_STACK 4096
 #define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
 
