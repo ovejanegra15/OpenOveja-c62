@@ -171,6 +171,10 @@ void tetraStatus_debug(char *buf, size_t len, unsigned page)
         snprintf(buf, len, "u %u %u %u %u", (unsigned)dbgStolenU[0],
                  (unsigned)dbgStolenU[1], (unsigned)dbgStolenU[2],
                  (unsigned)dbgStolenU[3]);
+    else if (page == 3)
+        snprintf(buf, len, "b%u s%u B%u S%u N%u", (unsigned)bursts,
+                 (unsigned)streams, (unsigned)busy, (unsigned)noStream,
+                 (unsigned)noBuffer);
     else
         snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
                  (unsigned)frames, (unsigned)bad, (unsigned)played);

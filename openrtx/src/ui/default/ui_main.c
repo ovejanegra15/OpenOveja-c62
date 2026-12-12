@@ -147,11 +147,7 @@ static void _ui_drawTetraInfo(void)
             _ui_printWithSymbol(layout.line4_pos, layout.line4_symbol_size,
                                 SYMBOL_LOCK, layout.line4_font, enc, 1);
         } else if (ts.voice && hasIds) {
-            if (tetraSpeech_slot() != 0)
-                snprintf(b, sizeof(b), "Voz TS%u",
-                         (unsigned)tetraSpeech_slot());
-            else
-                snprintf(b, sizeof(b), "Voz");
+            tetraStatus_debug(b, sizeof(b), 3);
             const char *state[] = { b };
             _ui_printFit(layout.line4_pos, layout.line4_font, pad, state, 1);
         } else {
