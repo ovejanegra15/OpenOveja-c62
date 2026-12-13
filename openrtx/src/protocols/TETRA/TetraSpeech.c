@@ -396,6 +396,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
     }
 
+    if (followTn != tn)
+        return;
+    bool clearIdentified = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
+    if (clearIdentified && (t->talker_ssi != st.talker || slotQ[tn] < 160 || (sp.bfi[0] && sp.bfi[1])))
+        return;
+
     pushFrames(&sp);
 }
 
