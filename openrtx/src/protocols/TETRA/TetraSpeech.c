@@ -325,7 +325,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 
     long long now = getTick();
     if (followTn != 0 && now - followLast >= FOLLOW_HOLD_MS) {
-        followTn = 0; /* Keep already-queued frames so audio does not chop */
+        followTn = 0;
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
     }
     if (now - slotSeen[tn] > SLOT_STALE_MS) {
         slotQ[tn] = 0;
@@ -350,7 +353,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (slotN[tn] < 255)
         slotN[tn]++;
 
-    bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && t->talker_ssi == st.talker && (!sp.bfi[0] || !sp.bfi[1]));
+    bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && t->talker_ssi != 0 && t->talker_ssi == st.talker && (!sp.bfi[0] || !sp.bfi[1]));
     uint8_t prevFollow = followTn;
     if (followTn == 0) {
         if (slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES)
