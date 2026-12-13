@@ -356,7 +356,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && t->talker_ssi != 0 && t->talker_ssi == st.talker && (!sp.bfi[0] || !sp.bfi[1]));
     uint8_t prevFollow = followTn;
     if (followTn == 0) {
-        if (!tetraStatus_slotClear(tn) || slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES)
+        bool hasClearTalker = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
+        if (!tetraStatus_slotClear(tn) || slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES
+            || (hasClearTalker && t->talker_ssi != st.talker))
             return;
         followTn = tn;
         if (prevFollow != 0 && followTn != prevFollow) {
