@@ -113,10 +113,13 @@ static void noteTraffic(const struct tetra_traffic *t)
         dbgIdent[i]++;
         identUntil[i] = now + IDENT_HOLD_MS;
     }
+    bool verifiedClear = status.call && !status.callEncrypted
+                         && status.callDst != 0 && status.talker != 0;
     for (int h = 0; h < 2; h++) {
         if (t->half[h] == TETRA_HALF_STOLEN_U) {
             dbgStolenU[i]++;
-            e2eeUntil[i] = now + E2EE_HOLD_MS;
+            if (!verifiedClear)
+                e2eeUntil[i] = now + E2EE_HOLD_MS;
         }
     }
     pthread_mutex_unlock(&statusMutex);

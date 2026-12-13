@@ -23,7 +23,7 @@
 #define PREBUFFER_FRAMES 8  /* 240 ms: smoother jitter buffer */
 #define SILENCE_FRAMES 50   /* ~1.5 s of 30 ms frames */
 #define THREAD_STACK 4096
-#define FOLLOW_HOLD_MS 1000 /* Keep following a timeslot this long */
+#define FOLLOW_HOLD_MS 1800 /* Keep following a timeslot this long */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -57,7 +57,7 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  * and then, to keep their quality up to date. rtx thread only.
  */
 #define Q_LOCK 127         /* Lock onto clear timeslot once at least one frame decodes cleanly */
-#define Q_KEEP 96          /* below this a followed slot is let go */
+#define Q_KEEP 72          /* below this a followed slot is let go */
 #define Q_SAMPLES 2        /* Follow clear slot faster with less initial clipping */
 #define PROBE_EVERY 4      /* Slots not followed: decode one of this many */
 #define SLOT_STALE_MS 3000 /* A slot silent this long starts afresh */
