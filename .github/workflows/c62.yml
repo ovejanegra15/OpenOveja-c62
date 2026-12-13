@@ -102,7 +102,7 @@ jobs:
       - name: Upload the C62 firmware
         uses: actions/upload-artifact@v4
         with:
-          name: openrtx-c62
+          name: Openovejac62
           path: c62/
           if-no-files-found: error
 
