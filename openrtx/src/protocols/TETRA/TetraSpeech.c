@@ -351,10 +351,16 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         slotN[tn]++;
 
     bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && (!sp.bfi[0] || !sp.bfi[1]));
+    uint8_t prevFollow = followTn;
     if (followTn == 0) {
-        if (!clearCallActive && (slotN[tn] < Q_SAMPLES || slotQ[tn] < Q_LOCK))
+        if (slotN[tn] < 4 || slotQ[tn] < Q_LOCK || (!clearCallActive && slotN[tn] < Q_SAMPLES))
             return;
         followTn = tn;
+        if (prevFollow != 0 && followTn != prevFollow) {
+            pthread_mutex_lock(&queueMutex);
+            queueHead = queueCount = 0;
+            pthread_mutex_unlock(&queueMutex);
+        }
     } else if (tn != followTn) {
         /* Keep priority on the followed voice slot; do not mix another slot's frames */
         return;
