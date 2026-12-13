@@ -256,14 +256,21 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (!running || t->encrypted || t->circuit_type != 0)
         return;
 
-    /* Timeslot chosen by hand: only this slot, and never encrypted traffic */
+    /* Timeslot chosen by hand: only this slot, and only clear identified calls */
     uint8_t force = forcedTn;
     if (force != 0) {
         if (t->time.tn != force) {
             statOtherTs++;
             return;
         }
-        if (callIsEncrypted() || (force >= 1 && force <= 4 && !tetraStatus_slotClear(force))) {
+        struct tetraStatus fst;
+        tetra_getStatus(&fst);
+        bool slotBlocked = callIsEncrypted()
+                         || (force >= 1 && force <= 4 && !tetraStatus_slotClear(force))
+                         || !fst.call || fst.callEncrypted
+                         || fst.callDst == 0 || fst.talker == 0
+                         || (t->talker_ssi != 0 && t->talker_ssi != fst.talker);
+        if (slotBlocked) {
             if (followTn == force) {
                 followTn = 0;
                 pthread_mutex_lock(&queueMutex);
