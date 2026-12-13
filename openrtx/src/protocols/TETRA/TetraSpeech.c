@@ -58,7 +58,7 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  */
 #define Q_LOCK 127         /* Lock onto clear timeslot once at least one frame decodes cleanly */
 #define Q_KEEP 72          /* below this a followed slot is let go */
-#define Q_SAMPLES 2        /* Follow clear slot faster with less initial clipping */
+#define Q_SAMPLES 3        /* Require 3 decoded pairs before locking onto a slot */
 #define PROBE_EVERY 4      /* Slots not followed: decode one of this many */
 #define SLOT_STALE_MS 3000 /* A slot silent this long starts afresh */
 static uint8_t slotQ[5];       /* Timeslots 1..4 */
@@ -363,7 +363,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             || (hasClearTalker && t->talker_ssi != 0 && t->talker_ssi != st.talker))
             return;
         followTn = tn;
-        if (prevFollow != 0 && followTn != prevFollow) {
+        if (followTn != prevFollow) {
             pthread_mutex_lock(&queueMutex);
             queueHead = queueCount = 0;
             pthread_mutex_unlock(&queueMutex);
