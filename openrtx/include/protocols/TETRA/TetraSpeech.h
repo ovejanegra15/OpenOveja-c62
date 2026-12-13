@@ -77,4 +77,4 @@ void tetraSpeech_playStats(uint32_t *played, uint32_t *busy, uint32_t *noStream,
 }
 #endif
 
-#endif /* OpenOveja-c62_TETRA_SPEECH_H */
+#endif /* openovejac62_TETRA_SPEECH_H */

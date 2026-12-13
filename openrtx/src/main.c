@@ -30,18 +30,18 @@ int main(void)
     while(!platform_pwrButtonStatus());
     #endif
 
-    OpenOveja-c62_init();
+    openovejac62_init();
 
 #ifndef PLATFORM_LINUX
-    OpenOveja-c62_run(NULL);
+    openovejac62_run(NULL);
 #else
     // macOS requires SDL main loop to run on the main thread.
     // Here we create a new thread for OpenOveja-c62 main program and utilize the main
     // thread for the SDL main loop.
-    pthread_t OpenOveja-c62_thread;
-    pthread_create(&OpenOveja-c62_thread, NULL, OpenOveja-c62_run, NULL);
+    pthread_t openovejac62_thread;
+    pthread_create(&openovejac62_thread, NULL, openovejac62_run, NULL);
 
     sdlEngine_run();
-    pthread_join(OpenOveja-c62_thread, NULL);
+    pthread_join(openovejac62_thread, NULL);
 #endif
 }

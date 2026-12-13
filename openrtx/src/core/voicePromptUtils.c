@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -664,7 +664,7 @@ void vp_announceAboutScreen()
 {
     vp_flush();
 
-    vp_queueStringTableEntry(&currentLanguage->OpenOveja-c62);
+    vp_queueStringTableEntry(&currentLanguage->openovejac62);
 
     vp_queueStringTableEntry(&currentLanguage->Niccolo);
     vp_queueStringTableEntry(&currentLanguage->Silvano);
@@ -975,7 +975,7 @@ void vp_announceSplashScreen()
         localFlags |= vpqIncludeDescriptions;
     }
 
-    vp_queueStringTableEntry(&currentLanguage->OpenOveja-c62);
+    vp_queueStringTableEntry(&currentLanguage->openovejac62);
     vp_queuePrompt(PROMPT_VFO);
     vp_announceFrequencies(state.channel.rx_frequency,
                            state.channel.tx_frequency, localFlags);

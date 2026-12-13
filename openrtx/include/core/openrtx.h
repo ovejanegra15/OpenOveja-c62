@@ -13,13 +13,13 @@
  * Initialisation of all the OpenOveja-c62 components, to be called before the main
  * entrypoint.
  */
-void OpenOveja-c62_init();
+void openovejac62_init();
 
 /**
  * Entrypoint of the OpenOveja-c62 firmware.
  * This function returns only on linux emulator, when the main program terminates.
  * Return type is void* to make this function be used as a pthread thread body.
  */
-void *OpenOveja-c62_run(void *arg);
+void *openovejac62_run(void *arg);
 
-#endif /* OpenOveja-c62_H */
+#endif /* openovejac62_H */

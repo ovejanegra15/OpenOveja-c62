@@ -447,8 +447,8 @@ void _ui_drawMenuAbout(ui_state_t* ui_state)
 {
     gfx_clearScreen();
 
-    point_t OpenOveja-c62_pos = {layout.horizontal_pad, layout.line3_h};
-    gfx_print(OpenOveja-c62_pos, layout.line3_font, TEXT_ALIGN_CENTER, color_white,
+    point_t openovejac62_pos = {layout.horizontal_pad, layout.line3_h};
+    gfx_print(openovejac62_pos, layout.line3_font, TEXT_ALIGN_CENTER, color_white,
               "OpenOveja-c62");
 
     point_t pos = {CONFIG_SCREEN_WIDTH / 7, CONFIG_SCREEN_HEIGHT - (layout.menu_h * 3) - 5};

@@ -178,4 +178,4 @@ int tetraDemod_clockOffset(const struct tetraDemod *dm);
 }
 #endif
 
-#endif /* OpenOveja-c62_TETRA_DEMOD_H */
+#endif /* openovejac62_TETRA_DEMOD_H */

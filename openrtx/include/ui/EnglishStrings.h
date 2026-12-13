@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -65,7 +65,7 @@ const stringsTable_t englishStrings =
     .pressPTTToStart   = "press PTT to start.",
     .flashRestore      = "Flash Restore",
     .toRestoreFlashAnd = "to restore flash and",
-    .OpenOveja-c62           = "OpenOveja-c62",
+    .openovejac62           = "openovejac62",
     .gpsSettings       = "GPS Settings",
     .m17settings       = "M17 Settings",
     .callsign          = "Callsign",

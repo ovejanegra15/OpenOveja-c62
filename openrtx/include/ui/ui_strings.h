@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -70,7 +70,7 @@ typedef struct
     const char* pressPTTToStart;
     const char* flashRestore;
     const char* toRestoreFlashAnd;
-    const char* OpenOveja-c62;
+    const char* openovejac62;
     const char* gpsSettings;
     const char* m17settings;
     const char* callsign;

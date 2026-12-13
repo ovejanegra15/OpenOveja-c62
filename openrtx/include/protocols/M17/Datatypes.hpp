@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -60,7 +60,7 @@ enum ScramblingType
 
 enum GNSSSource {
     GNSS_SOURCE_M17CLIENT = 0,
-    GNSS_SOURCE_OpenOveja-c62 = 1
+    GNSS_SOURCE_openovejac62 = 1
 };
 
 enum GNSSStationType {

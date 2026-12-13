@@ -128,4 +128,4 @@ void tetra_requestReset(bool seedEqualizer);
 }
 #endif
 
-#endif /* OpenOveja-c62_TETRA_STATUS_H */
+#endif /* openovejac62_TETRA_STATUS_H */

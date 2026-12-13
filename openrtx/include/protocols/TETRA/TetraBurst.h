@@ -129,4 +129,4 @@ int tetraBurst_carrierOffset(const struct tetraBurst *b);
 }
 #endif
 
-#endif /* OpenOveja-c62_TETRA_BURST_H */
+#endif /* openovejac62_TETRA_BURST_H */

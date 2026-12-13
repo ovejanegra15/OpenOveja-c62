@@ -21,7 +21,7 @@
 
 extern void *main_thread(void *arg);
 
-void OpenOveja-c62_init()
+void openovejac62_init()
 {
     state.devStatus = STARTUP;
 
@@ -64,7 +64,7 @@ void OpenOveja-c62_init()
     display_setBacklightLevel(state.settings.brightness);
 }
 
-void *OpenOveja-c62_run(void *arg)
+void *openovejac62_run(void *arg)
 {
     (void) arg;
 
