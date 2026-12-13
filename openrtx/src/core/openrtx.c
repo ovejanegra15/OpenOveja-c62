@@ -11,7 +11,7 @@
 #include "interfaces/cps_io.h"
 #include "core/voicePrompts.h"
 #include "core/graphics.h"
-#include "core/OpenOveja-c62.h"
+#include "core/openrtx.h"
 #include "core/threads.h"
 #include "core/state.h"
 #include "core/ui.h"

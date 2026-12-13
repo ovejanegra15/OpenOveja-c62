@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "core/OpenOveja-c62.h"
+#include "core/openrtx.h"
 
 #ifdef PLATFORM_MD9600
 #include "interfaces/platform.h"
