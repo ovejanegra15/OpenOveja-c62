@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -19,7 +19,7 @@ extern "C" {
  * This header purposefully avoids including any Zephyr header (in
  * particular <zephyr/drivers/spi.h>): Zephyr's own SPI API defines a
  * function named "spi_release", with a signature different from the one
- * of the generic OpenRTX SPI interface of peripherals/spi.h. Including
+ * of the generic OpenOveja-c62 SPI interface of peripherals/spi.h. Including
  * both headers in the same translation unit would thus result in a
  * compile error due to the conflicting declarations.
  *

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -11,7 +11,7 @@
 #include "interfaces/cps_io.h"
 #include "core/voicePrompts.h"
 #include "core/graphics.h"
-#include "core/openrtx.h"
+#include "core/OpenOveja-c62.h"
 #include "core/threads.h"
 #include "core/state.h"
 #include "core/ui.h"
@@ -21,7 +21,7 @@
 
 extern void *main_thread(void *arg);
 
-void openrtx_init()
+void OpenOveja-c62_init()
 {
     state.devStatus = STARTUP;
 
@@ -64,13 +64,13 @@ void openrtx_init()
     display_setBacklightLevel(state.settings.brightness);
 }
 
-void *openrtx_run(void *arg)
+void *OpenOveja-c62_run(void *arg)
 {
     (void) arg;
 
     state.devStatus = RUNNING;
 
-    // Start the OpenRTX threads
+    // Start the OpenOveja-c62 threads
     create_threads();
 
     // Jump to the device management thread

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -65,7 +65,7 @@ const stringsTable_t spanishStrings =
     .pressPTTToStart   = "Apretar PTT para iniciar",
     .flashRestore      = "Restaurar Flash",
     .toRestoreFlashAnd = "para restaurar flash y",
-    .openRTX           = "OpenRTX",
+    .OpenOveja-c62           = "OpenOveja-c62",
     .gpsSettings       = "Ajustes de GPS",
     .m17settings       = "Ajustes de M17",
     .callsign          = "Licencia",

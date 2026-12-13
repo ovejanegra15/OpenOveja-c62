@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -116,7 +116,7 @@ int cps_readChannel(channel_t *channel, uint16_t pos)
             nvm_devRead(&eflash, bankAddr + channelOffset, ((uint8_t *) &chData), sizeof(gdxChannel_t));
         }
     }
-    // Copy data to OpenRTX channel_t
+    // Copy data to OpenOveja-c62 channel_t
     channel->mode            = chData.channel_mode + 1;
     channel->bandwidth       = chData.bandwidth;
     channel->rx_only         = chData.rx_only;

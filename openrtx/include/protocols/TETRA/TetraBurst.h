@@ -1,11 +1,11 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OPENRTX_TETRA_BURST_H
-#define OPENRTX_TETRA_BURST_H
+#ifndef OpenOveja-c62_TETRA_BURST_H
+#define OpenOveja-c62_TETRA_BURST_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -129,4 +129,4 @@ int tetraBurst_carrierOffset(const struct tetraBurst *b);
 }
 #endif
 
-#endif /* OPENRTX_TETRA_BURST_H */
+#endif /* OpenOveja-c62_TETRA_BURST_H */

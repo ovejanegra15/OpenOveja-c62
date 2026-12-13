@@ -61,7 +61,7 @@ def svgToBytes(filename, height):
 # REUSE-IgnoreStart
 first_ascii = 32  # Start at ascii d32 which is " " per https://www.rapidtables.com/code/text/ascii-table.html
 dont_edit_banner  = "/*\n"
-dont_edit_banner += " * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors\n"
+dont_edit_banner += " * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors\n"
 dont_edit_banner += " * \n"
 dont_edit_banner += " * SPDX-License-Identifier: GPL-3.0-or-later\n"
 dont_edit_banner += " */\n"

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -174,7 +174,7 @@ void nvm_readHwInfo(hwInfo_t *info);
 int nvm_readVfoChannelData(channel_t *channel);
 
 /**
- * Read OpenRTX settings from storage.
+ * Read OpenOveja-c62 settings from storage.
  *
  * @param settings: pointer to the settings_t data structure to be populated.
  * @return 0 on success, -1 on failure
@@ -182,7 +182,7 @@ int nvm_readVfoChannelData(channel_t *channel);
 int nvm_readSettings(settings_t *settings);
 
 /**
- * Write OpenRTX settings to storage.
+ * Write OpenOveja-c62 settings to storage.
  *
  * @param settings: pointer to the settings_t data structure to be written.
  * @return 0 on success, -1 on failure
@@ -190,7 +190,7 @@ int nvm_readSettings(settings_t *settings);
 int nvm_writeSettings(const settings_t *settings);
 
 /**
- * Write OpenRTX settings and VFO channel configuration to storage.
+ * Write OpenOveja-c62 settings and VFO channel configuration to storage.
  *
  * @param settings: pointer to the settings_t data structure to be written.
  * @param vfo: pointer to the VFO data structure to be written.

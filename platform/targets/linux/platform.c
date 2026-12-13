@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -15,7 +15,7 @@
 /*
  * Create the data structure holding Module17 calibration data to make the
  * corresponding symbol available to the ui.c object file and, consequently, allow
- * the linker doing its job. This allows to compile and execute OpenRTX on linux
+ * the linker doing its job. This allows to compile and execute OpenOveja-c62 on linux
  * with the Module17 UI to make development faster.
  */
 mod17Calib_t mod17CalData;
@@ -134,7 +134,7 @@ datetime_t platform_getCurrentTime()
     t.day = timeinfo->tm_wday;
     t.date = timeinfo->tm_mday;
     t.month = timeinfo->tm_mon + 1;
-    // Only last two digits of the year are supported in OpenRTX
+    // Only last two digits of the year are supported in OpenOveja-c62
     t.year = (timeinfo->tm_year + 1900) % 100;
 
     return t;

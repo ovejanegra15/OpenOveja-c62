@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -447,9 +447,9 @@ void _ui_drawMenuAbout(ui_state_t* ui_state)
 {
     gfx_clearScreen();
 
-    point_t openrtx_pos = {layout.horizontal_pad, layout.line3_h};
-    gfx_print(openrtx_pos, layout.line3_font, TEXT_ALIGN_CENTER, color_white,
-              "OpenRTX");
+    point_t OpenOveja-c62_pos = {layout.horizontal_pad, layout.line3_h};
+    gfx_print(OpenOveja-c62_pos, layout.line3_font, TEXT_ALIGN_CENTER, color_white,
+              "OpenOveja-c62");
 
     point_t pos = {CONFIG_SCREEN_WIDTH / 7, CONFIG_SCREEN_HEIGHT - (layout.menu_h * 3) - 5};
     uint8_t entries_in_screen = (CONFIG_SCREEN_HEIGHT - 1 - pos.y) / layout.menu_h + 1;

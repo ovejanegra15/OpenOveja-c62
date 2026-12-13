@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -17,7 +17,7 @@ extern "C" {
 
 /**
  * SPI driver wrapping a Zephyr-native SPI controller device, exposed to the
- * rest of OpenRTX through the generic struct spiDevice interface of
+ * rest of OpenOveja-c62 through the generic struct spiDevice interface of
  * peripherals/spi.h.
  *
  * Chip select, when toggled directly by the device driver rather than by

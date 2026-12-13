@@ -1,5 +1,5 @@
 ..
-  SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+  SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
 
   SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -259,7 +259,7 @@ v0.3.4 - 2022-09-02
 ===================
 Added
 -----
-- Support for OpenRTX CPS data format
+- Support for OpenOveja-c62 CPS data format
 - Linux input stream driver
 
 Changed
@@ -366,4 +366,4 @@ Changed
 
 v0.1 - 2021-01-01
 =================
-- Alpha release of OpenRTX, with working FM on TYT MD380 and MD390
+- Alpha release of OpenOveja-c62, with working FM on TYT MD380 and MD390

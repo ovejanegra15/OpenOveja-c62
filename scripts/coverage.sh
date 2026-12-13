@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Generate a code coverage report for OpenRTX unit tests.

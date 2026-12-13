@@ -1,7 +1,7 @@
 #!/bin/bash -e
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
 
 function show_help {
     echo "OpenRTX clang-format tool."

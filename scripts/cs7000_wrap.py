@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
 
 import struct
 import sys

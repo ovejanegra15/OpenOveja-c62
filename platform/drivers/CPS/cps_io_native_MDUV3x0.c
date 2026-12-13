@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -197,7 +197,7 @@ int cps_readBankData(uint16_t bank_pos, uint16_t ch_pos)
     #pragma GCC diagnostic ignored "-Waddress-of-packed-member"
     if(wcslen((wchar_t *) zoneData.name) == 0) return -1;
     // Channel index in zones are 1 based because an empty zone contains 0s
-    // OpenRTX CPS interface is 0-based so we decrease by one
+    // OpenOveja-c62 CPS interface is 0-based so we decrease by one
     if (ch_pos < 16)
         return zoneData.member_a[ch_pos] - 1;
     else

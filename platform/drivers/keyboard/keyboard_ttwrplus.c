@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -22,7 +22,7 @@ static void gpio_keys_cb_handler(struct input_event *evt)
 {
     uint32_t keyCode = 0;
 
-    // Map betweek Zephyr keys and OpenRTX keys
+    // Map betweek Zephyr keys and OpenOveja-c62 keys
     switch(evt->code)
     {
         case INPUT_KEY_VOLUMEDOWN:

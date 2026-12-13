@@ -1,36 +1,36 @@
-# OpenRTX
+# OpenOveja-c62
 ## Modular Open Source Radio Firmware
 
-OpenRTX is a free and open source firmware for digital amateur radio devices, top-down designed
+OpenOveja-c62 is a free and open source firmware for digital amateur radio devices, top-down designed
 with modularity, flexibility and performance in mind.
 
 This firmware is *highly experimental* and currently under development, this means
 that it may not have all the expected functionalities. Anyway, contributions and testing will be warmly welcomed and accepted!
 
-For hardware and software documentation visit [openrtx.org](https://openrtx.org). For currently supported devices and their features, see the [Development Status](https://openrtx.org/#/dev_status?id=current-support) page.
+For hardware and software documentation visit [OpenOveja-c62.org](https://OpenOveja-c62.org). For currently supported devices and their features, see the [Development Status](https://OpenOveja-c62.org/#/dev_status?id=current-support) page.
 
 ## Obtaining the firmware
 
 **Warning: Read the disclaimer section first!**
 
-Pre-built binary images of the OpenRTX firmware for each one of the supported devices are available on [the releases page](https://github.com/OpenRTX/OpenRTX/releases): to flash them to your radio, you can use the OEM firmware upgrade tool or — alternatively and for TYT MD-3x0 and MD-UV3x0 radios only — you can also use the [radio_tool](https://github.com/v0l/radio_tool) program or tarxvf's web based flashing tool [dmr.tools](https://dmr.tools).
+Pre-built binary images of the OpenOveja-c62 firmware for each one of the supported devices are available on [the releases page](https://github.com/OpenOveja-c62/OpenOveja-c62/releases): to flash them to your radio, you can use the OEM firmware upgrade tool or — alternatively and for TYT MD-3x0 and MD-UV3x0 radios only — you can also use the [radio_tool](https://github.com/v0l/radio_tool) program or tarxvf's web based flashing tool [dmr.tools](https://dmr.tools).
 
 Between releases, pre-built binary images containing the latest firmware updates are available through nightly builds from the master branch.
 The nightly builds are available here:
-- on [Phil DF5PMF's page](https://openrtx.schinken-radio.de/nightly/)
-- on the [OpenRTX nightly builds page](https://files.openrtx.org/nightly/)
+- on [Phil DF5PMF's page](https://OpenOveja-c62.schinken-radio.de/nightly/)
+- on the [OpenOveja-c62 nightly builds page](https://files.OpenOveja-c62.org/nightly/)
 
-Finally, the instructions on how to compile the OpenRTX firmware for hardware as well as emulation on Linux, are available on the [compilation instructions](https://openrtx.org/#/compiling) page on our website.
+Finally, the instructions on how to compile the OpenOveja-c62 firmware for hardware as well as emulation on Linux, are available on the [compilation instructions](https://OpenOveja-c62.org/#/compiling) page on our website.
 
-Have a look at the the [dedicated page](https://openrtx.org/#/user_guide) for detailed instructions on flashing the firmware to your radio, look at the OpenRTX website or reach out to us on our channels!
+Have a look at the the [dedicated page](https://OpenOveja-c62.org/#/user_guide) for detailed instructions on flashing the firmware to your radio, look at the OpenOveja-c62 website or reach out to us on our channels!
 
 ## M17 support
 
-From the release version 0.3.3 onwards the OpenRTX firmware provides experimental support for the M17 digital voice mode.
+From the release version 0.3.3 onwards the OpenOveja-c62 firmware provides experimental support for the M17 digital voice mode.
 
-For information on the radios that currently support M17, see the [Development Status](https://openrtx.org/#/dev_status?id=modes) page on our website.
+For information on the radios that currently support M17, see the [Development Status](https://OpenOveja-c62.org/#/dev_status?id=modes) page on our website.
 
-To make the digital mode work, some modding is required: Refer to the [dedicated page](https://openrtx.org/#/M17/m17?id=hardware-modifications) on our website for the details on that.
+To make the digital mode work, some modding is required: Refer to the [dedicated page](https://OpenOveja-c62.org/#/M17/m17?id=hardware-modifications) on our website for the details on that.
 
 ## Disclaimer
 
@@ -38,7 +38,7 @@ This project was created for research and amateur radio use only, we are not
 responsible for improper use of this code which might lead to unauthorized
 transmission, reception or any patent infringments.
 
-The OpenRTX firmware is released WITHOUT ANY WARRANTY: Anyone flashing a binary
+The OpenOveja-c62 firmware is released WITHOUT ANY WARRANTY: Anyone flashing a binary
 image obtained from the sources made available through this repository does so at
 their own risk. We always test all the code on our devices before publishing it
 on the repository, however we cannot guarantee the absolute absence of bugs nor of
@@ -46,13 +46,13 @@ potential side effects.
 
 ## Contact
 
-To reach out, visit our [M17 Reflector](https://m17.openrtx.org) or join our Matrix room for general discussion [#openrtx_general:matrix.org
-](https://matrix.to/#/#openrtx_general:matrix.org) or the Matrix space [#openrtx:matrix.org](https://matrix.to/#/#openrtx:matrix.org) which contains many additional rooms or our [Discord Server](https://discord.gg/TbR2FVtMya).
+To reach out, visit our [M17 Reflector](https://m17.OpenOveja-c62.org) or join our Matrix room for general discussion [#OpenOveja-c62_general:matrix.org
+](https://matrix.to/#/#OpenOveja-c62_general:matrix.org) or the Matrix space [#OpenOveja-c62:matrix.org](https://matrix.to/#/#OpenOveja-c62:matrix.org) which contains many additional rooms or our [Discord Server](https://discord.gg/TbR2FVtMya).
 
 ## Donate
 
-To support the development of OpenRTX you can donate using [Liberapay](https://liberapay.com/OpenRTX/donate). \
-If you want to donate hardware to facilitate porting and development of OpenRTX, please [contact us](https://github.com/OpenRTX/OpenRTX#contact).
+To support the development of OpenOveja-c62 you can donate using [Liberapay](https://liberapay.com/OpenOveja-c62/donate). \
+If you want to donate hardware to facilitate porting and development of OpenOveja-c62, please [contact us](https://github.com/OpenOveja-c62/OpenOveja-c62#contact).
 
 ## License
 
@@ -68,7 +68,7 @@ uf2conf.py and related files are released by Microsoft Corporation under MIT lic
 
 ## Credits
 
-OpenRTX is being made by:
+OpenOveja-c62 is being made by:
 
 - Niccolò Izzo IU2KIN <n@izzo.sh>
 - Silvano Seva IU2KWO <silseva@fastwebnet.it>
@@ -90,10 +90,10 @@ Also, a thank you for donating hardware to this project goes to:
 * laurivosandi
 * smeegle5000
 
-And thanks to everyone who donated via [LiberaPay](https://liberapay.com/OpenRTX/donate).
+And thanks to everyone who donated via [LiberaPay](https://liberapay.com/OpenOveja-c62/donate).
 
 ## Translation
 
-Contribute to the crowdsourced effort to make OpenRTX more accessible by helping [translate it](https://hosted.weblate.org/projects/openrtx/). Weblate proudly supports libre projects like OpenRTX with their tools to help this.
+Contribute to the crowdsourced effort to make OpenOveja-c62 more accessible by helping [translate it](https://hosted.weblate.org/projects/OpenOveja-c62/). Weblate proudly supports libre projects like OpenOveja-c62 with their tools to help this.
 
-[![Translation status](https://hosted.weblate.org/widget/openrtx/287x66-grey.png)](https://hosted.weblate.org/engage/openrtx/)
+[![Translation status](https://hosted.weblate.org/widget/OpenOveja-c62/287x66-grey.png)](https://hosted.weblate.org/engage/OpenOveja-c62/)

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -354,7 +354,7 @@ static int shell_help(void *_self, int _argc, char **_argv)
     (void)_self;
     (void)_argc;
     (void)_argv;
-    printf("OpenRTX emulator shell\n\n");
+    printf("OpenOveja-c62 emulator shell\n\n");
 
     for (int i = 0; i < num_options; i++) {
         _climenu_option *o = &_options[i];

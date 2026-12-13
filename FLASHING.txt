@@ -1,4 +1,4 @@
-OpenRTX for the Retevis C62, branch main, commit fb16259c2f4a0075b23634fc953c221c1ec5c6c9
+OpenOveja-c62 for the Retevis C62, branch main, commit fb16259c2f4a0075b23634fc953c221c1ec5c6c9
 
 Flash with cskburn (https://github.com/LISTENAI/cskburn/releases)
 over the Kenwood programming cable. Burn mode: radio off, hold the

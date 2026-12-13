@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -125,10 +125,10 @@ uint8_t const * tud_descriptor_configuration_cb(uint8_t index)
 static const char* string_desc_arr [] =
 {
     (const char[]) { 0x09, 0x04 }, // 0: is supported language is English (0x0409)
-    "OpenRTX",                     // 1: Manufacturer
+    "OpenOveja-c62",                     // 1: Manufacturer
     "",                            // 2: Product
     "",                            // 3: Serials, should use chip ID
-    "OpenRTX CDC",                 // 4: CDC Interface
+    "OpenOveja-c62 CDC",                 // 4: CDC Interface
 };
 
 static uint16_t _desc_str[32];

@@ -1,8 +1,8 @@
-# OpenRTX Project Guidelines
+# OpenOveja-c62 Project Guidelines
 
 ## Project Overview
 
-OpenRTX is a modular, open-source firmware for digital amateur radio devices. It targets 9+ hardware platforms plus a Linux emulator. The principle is "write it once for all devices" — code should be hardware-agnostic whenever possible, with platform-specific logic strictly isolated.
+OpenOveja-c62 is a modular, open-source firmware for digital amateur radio devices. It targets 9+ hardware platforms plus a Linux emulator. The principle is "write it once for all devices" — code should be hardware-agnostic whenever possible, with platform-specific logic strictly isolated.
 
 ## Code Style
 
@@ -18,7 +18,7 @@ OpenRTX is a modular, open-source firmware for digital amateur radio devices. It
 ## Architecture
 
 ```
-openrtx/           Core firmware (hardware-agnostic)
+OpenOveja-c62/           Core firmware (hardware-agnostic)
 ├── include/        Public headers (calibration, core, fonts, interfaces, peripherals, protocols, rtx, ui)
 └── src/
     ├── core/       State, graphics, audio, voice prompts, battery
@@ -37,8 +37,8 @@ scripts/            Build and utility scripts
 
 ### Key Separation Rules
 
-- Never put hardware-specific code in `openrtx/` — use `platform/` and the interfaces layer
-- Protocol code in `openrtx/src/protocols/` must be structured per OSI layers 1-3
+- Never put hardware-specific code in `OpenOveja-c62/` — use `platform/` and the interfaces layer
+- Protocol code in `OpenOveja-c62/src/protocols/` must be structured per OSI layers 1-3
 - UI code is split between `default/` (standard radios) and `module17/` (Module17 device)
 
 ## Build and Test
@@ -48,23 +48,23 @@ scripts/            Build and utility scripts
 ```bash
 # Linux build and test
 meson setup build_linux
-meson compile -C build_linux openrtx_linux
+meson compile -C build_linux OpenOveja-c62_linux
 meson test -C build_linux
 
 # Cross-compile for ARM Cortex-M4 targets
 meson setup --cross-file cross_cm4.txt build_cm4
-meson compile -C build_cm4 openrtx_md3x0      # TYT MD-380/390
-meson compile -C build_cm4 openrtx_mduv3x0     # TYT MD-UV380/390
-meson compile -C build_cm4 openrtx_md9600      # TYT MD-9600
-meson compile -C build_cm4 openrtx_gd77        # Radioddity GD-77
-meson compile -C build_cm4 openrtx_dm1801      # Baofeng DM-1801
-meson compile -C build_cm4 openrtx_dm1701      # Baofeng DM-1701
-meson compile -C build_cm4 openrtx_mod17       # Module17
-meson compile -C build_cm4 openrtx_cs7000      # CS7000-M17
+meson compile -C build_cm4 OpenOveja-c62_md3x0      # TYT MD-380/390
+meson compile -C build_cm4 OpenOveja-c62_mduv3x0     # TYT MD-UV380/390
+meson compile -C build_cm4 OpenOveja-c62_md9600      # TYT MD-9600
+meson compile -C build_cm4 OpenOveja-c62_gd77        # Radioddity GD-77
+meson compile -C build_cm4 OpenOveja-c62_dm1801      # Baofeng DM-1801
+meson compile -C build_cm4 OpenOveja-c62_dm1701      # Baofeng DM-1701
+meson compile -C build_cm4 OpenOveja-c62_mod17       # Module17
+meson compile -C build_cm4 OpenOveja-c62_cs7000      # CS7000-M17
 
 # Cross-compile for ARM Cortex-M7
 meson setup --cross-file cross_cm7.txt build_cm7
-meson compile -C build_cm7 openrtx_cs7000p     # CS7000-M17 Plus
+meson compile -C build_cm7 OpenOveja-c62_cs7000p     # CS7000-M17 Plus
 
 # Run with address sanitizer
 meson setup build_linux_address -Dasan=true
@@ -76,7 +76,7 @@ bash scripts/coverage.sh
 # Zephyr/ESP32S3 build (T-TWR Plus)
 # Requires Zephyr SDK and west; see west.yml for manifest
 west build -b ttwrplus
-python3 scripts/uf2conv.py <binary> -o openrtx_ttwrplus.uf2
+python3 scripts/uf2conv.py <binary> -o OpenOveja-c62_ttwrplus.uf2
 ```
 
 The T-TWR Plus (ESP32S3/Xtensa) target uses Zephyr RTOS and CMake instead of Meson cross-compilation. Board definitions live in `platform/targets/ttwrplus/`, and Zephyr configuration is in `platform/mcu/ESP32S3/zephyr.conf`. The `west.yml` manifest pins the Zephyr, MCUboot, and HAL Espressif versions.
@@ -99,7 +99,7 @@ Every source file must include an SPDX header:
 
 ```c
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -128,7 +128,7 @@ Use Doxygen-style comments for public API functions:
 
 ### String Table
 
-The `stringsTable_t` in `openrtx/include/ui/ui_strings.h` defines UI strings and is indexed by voice prompts. **Never reorder existing entries** — only append new strings at the end (before the closing brace).
+The `stringsTable_t` in `OpenOveja-c62/include/ui/ui_strings.h` defines UI strings and is indexed by voice prompts. **Never reorder existing entries** — only append new strings at the end (before the closing brace).
 
 ### Commits and PRs
 

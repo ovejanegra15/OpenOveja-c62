@@ -1,10 +1,10 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include "core/openrtx.h"
+#include "core/OpenOveja-c62.h"
 
 #ifdef PLATFORM_MD9600
 #include "interfaces/platform.h"
@@ -30,18 +30,18 @@ int main(void)
     while(!platform_pwrButtonStatus());
     #endif
 
-    openrtx_init();
+    OpenOveja-c62_init();
 
 #ifndef PLATFORM_LINUX
-    openrtx_run(NULL);
+    OpenOveja-c62_run(NULL);
 #else
     // macOS requires SDL main loop to run on the main thread.
-    // Here we create a new thread for OpenRTX main program and utilize the main
+    // Here we create a new thread for OpenOveja-c62 main program and utilize the main
     // thread for the SDL main loop.
-    pthread_t openrtx_thread;
-    pthread_create(&openrtx_thread, NULL, openrtx_run, NULL);
+    pthread_t OpenOveja-c62_thread;
+    pthread_create(&OpenOveja-c62_thread, NULL, OpenOveja-c62_run, NULL);
 
     sdlEngine_run();
-    pthread_join(openrtx_thread, NULL);
+    pthread_join(OpenOveja-c62_thread, NULL);
 #endif
 }

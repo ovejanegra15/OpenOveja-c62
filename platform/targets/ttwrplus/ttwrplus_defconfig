@@ -1,4 +1,4 @@
-# SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+# SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 CONFIG_SOC_SERIES_ESP32S3=y

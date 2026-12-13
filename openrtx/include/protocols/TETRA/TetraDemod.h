@@ -1,11 +1,11 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OPENRTX_TETRA_DEMOD_H
-#define OPENRTX_TETRA_DEMOD_H
+#ifndef OpenOveja-c62_TETRA_DEMOD_H
+#define OpenOveja-c62_TETRA_DEMOD_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -178,4 +178,4 @@ int tetraDemod_clockOffset(const struct tetraDemod *dm);
 }
 #endif
 
-#endif /* OPENRTX_TETRA_DEMOD_H */
+#endif /* OpenOveja-c62_TETRA_DEMOD_H */

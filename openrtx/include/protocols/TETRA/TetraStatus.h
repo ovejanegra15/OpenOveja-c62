@@ -1,11 +1,11 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OPENRTX_TETRA_STATUS_H
-#define OPENRTX_TETRA_STATUS_H
+#ifndef OpenOveja-c62_TETRA_STATUS_H
+#define OpenOveja-c62_TETRA_STATUS_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -128,4 +128,4 @@ void tetra_requestReset(bool seedEqualizer);
 }
 #endif
 
-#endif /* OPENRTX_TETRA_STATUS_H */
+#endif /* OpenOveja-c62_TETRA_STATUS_H */

@@ -1,5 +1,5 @@
 <!--
- - SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ - SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  -
  - SPDX-License-Identifier: GPL-3.0-or-later
 -->
@@ -21,7 +21,7 @@ The C62 is a Zephyr target. It is built via `west` but wrapped through `meson` f
 ```bash
 rm -rf build
 meson setup build
-meson compile -C build openrtx_c62
+meson compile -C build OpenOveja-c62_c62
 ```
 
 The build will automatically run `west update --group-filter +csk6` to fetch
@@ -35,13 +35,13 @@ west build -b c62 -d build .
 
 ### DSP firmware
 
-OpenRTX does not boot without the ListenAI DSP firmware, flashed at
+OpenOveja-c62 does not boot without the ListenAI DSP firmware, flashed at
 `0x100000`, and the image must match the audio code. The build pins it by
 hash and places it in `build/zephyr/dsp_firmware.bin`, next to `zephyr.bin`:
 
 | | |
 |---|---|
-| Source | [`OpenRTX/lsf-zephyr-sdk`](https://github.com/OpenRTX/lsf-zephyr-sdk) `2ac60552` (branch `feature/6012_nano_recorder_48k`), `resources/dsp_firmware.bin` |
+| Source | [`OpenOveja-c62/lsf-zephyr-sdk`](https://github.com/OpenOveja-c62/lsf-zephyr-sdk) `2ac60552` (branch `feature/6012_nano_recorder_48k`), `resources/dsp_firmware.bin` |
 | Size | 466,832 bytes (48 kHz audio) |
 | sha256 | `9579b617f048c646465118f6d0b9e1b765b4d7d811ff9c8649c5754fe45a8903` |
 

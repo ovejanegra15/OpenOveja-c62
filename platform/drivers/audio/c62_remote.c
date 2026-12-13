@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -30,7 +30,7 @@
  *   r [0|1]              restart the TETRA receiver; 1 (default) starts
  *                        the equalizer from the measured taps, 0 not
  *   d 0|1                stop or resume recording baseband samples
- *   v <0-15>             set the volume (OpenRTX 0-255 scale, 17 per step)
+ *   v <0-15>             set the volume (OpenOveja-c62 0-255 scale, 17 per step)
  *   fo [hz]              read or set the fine RX tuning offset
  *   rr <reg>             read a BK4819 register (hex or decimal)
  *   rw <reg> <value>     write a BK4819 register; the radio driver may

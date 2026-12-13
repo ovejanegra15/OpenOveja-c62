@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -134,7 +134,7 @@ void LinkSetupFrame::setGnssData(const gps_t *position,
     streamType.fields.encSubType = META_GNSS;
     setType(streamType);
 
-    data.meta.gnss_data.data_src = GNSS_SOURCE_OPENRTX;
+    data.meta.gnss_data.data_src = GNSS_SOURCE_OpenOveja-c62;
     data.meta.gnss_data.station_type = stationType;
 
     data.meta.gnss_data.coords_valid = 1;

@@ -1,10 +1,10 @@
 # Contributing
 
-Thanks for your interest in contributing to OpenRTX! Due to the complexity of this project, strongly consider opening an issue to discuss your changes first, that way we can ensure proper coordination with other ongoing changes and the project's roadmap. Help is always welcome, and there's plenty of room!
+Thanks for your interest in contributing to OpenOveja-c62! Due to the complexity of this project, strongly consider opening an issue to discuss your changes first, that way we can ensure proper coordination with other ongoing changes and the project's roadmap. Help is always welcome, and there's plenty of room!
 
 ## Where to start
 
-- Improving the documentation (both in this repository and in the [adjacent website repository](https://github.com/OpenRTX/openrtx.github.io))
+- Improving the documentation (both in this repository and in the [adjacent website repository](https://github.com/OpenOveja-c62/OpenOveja-c62.github.io))
 - Triaging issues, especially if you have the means to reproduce them and add more details to them
 - Adding test coverage
 
@@ -12,20 +12,20 @@ In general, create a fork, get your development environment setup (we recommend 
 
 ## Dev environment setup
 
-The fastest way to get a development environment is to leverage VS Code and the included devcontainer. From there, use the Meson extension to compile your code for various targets. Some developers may prefer setting up an environment directly on their host, such as for ease of flashing to devices. Refer to [the developers guide](https://openrtx.org/#/developers_guide?id=developers39-guide) for details on how to configure Linux, Mac, and Windows development environments.
+The fastest way to get a development environment is to leverage VS Code and the included devcontainer. From there, use the Meson extension to compile your code for various targets. Some developers may prefer setting up an environment directly on their host, such as for ease of flashing to devices. Refer to [the developers guide](https://OpenOveja-c62.org/#/developers_guide?id=developers39-guide) for details on how to configure Linux, Mac, and Windows development environments.
 
 ## Style Conventions
 
-Contributions to this project should follow the conventions set in the linux kernel. This project is still adopting this standard (see https://github.com/OpenRTX/OpenRTX/issues/346), and so you'll find existing code may not be compliant. Use `scripts/clang_format.sh --check` to ensure your contributions follow the intended style conventions. New files must be fully formatted.
+Contributions to this project should follow the conventions set in the linux kernel. This project is still adopting this standard (see https://github.com/OpenOveja-c62/OpenOveja-c62/issues/346), and so you'll find existing code may not be compliant. Use `scripts/clang_format.sh --check` to ensure your contributions follow the intended style conventions. New files must be fully formatted.
 
 ## Code Organization
 
-The principle of OpenRTX is "write it once for all devices", and the code is organized in such a way to support that. And even within UIs and platforms, there are often specific pieces that can be segmented (i.e. UIs for small screens, drivers for baseband ICs). Please observe the strict separations that the project has put in place.
+The principle of OpenOveja-c62 is "write it once for all devices", and the code is organized in such a way to support that. And even within UIs and platforms, there are often specific pieces that can be segmented (i.e. UIs for small screens, drivers for baseband ICs). Please observe the strict separations that the project has put in place.
 
 The main directories for the project are described below:
 
 ```text
-openrtx           # The core program, including its UI, common utilities, and features
+OpenOveja-c62           # The core program, including its UI, common utilities, and features
 ├── include       # Public header files used throughout the project; details are only given where there are special cases
 | ├── calibration # Headers for calibration data used in platform code
 | ├── core        # Headers for core
@@ -49,12 +49,12 @@ tests/            # Tests
 └── unit          # Unit tests
 meta              # Meta scripts for use with the emulator to automate running a series of tasks; may be helpful for debugging or manual testing
 scripts           # Build and utility scripts
-subprojects       # Git submodules of other projects that are needed to either build, develop, or test OpenRTX
+subprojects       # Git submodules of other projects that are needed to either build, develop, or test OpenOveja-c62
 ```
 
 Within protocol code, care should be given to structure it according to the OSI Model's layers 1-3. For example, single frame features like LSF, packet, and stream are all layer 2. Audio streams or blocks of packets are layer 3. Each module of protocol code should fit within a clear OSI layer and appropriately serve or be served by the adjacent layers.
 
-More details about the individual components can be found on the [developer pages](https://openrtx.org/#/software).
+More details about the individual components can be found on the [developer pages](https://OpenOveja-c62.org/#/software).
 
 ## Design Expectations
 
@@ -76,7 +76,7 @@ Automated tests can be run locally using meson. For example: `meson setup build 
 
 ## Making Changes
 
-OpenRTX uses Git for source code management. Each commit should represent a distinct change, and as such often PRs will contain multiple commits. It isn't OK, though, for a commit to contain broken or incomplete changes. Keep your branch's revision history tidy using strategies like squashing.
+OpenOveja-c62 uses Git for source code management. Each commit should represent a distinct change, and as such often PRs will contain multiple commits. It isn't OK, though, for a commit to contain broken or incomplete changes. Keep your branch's revision history tidy using strategies like squashing.
 
 Also, changes that take days of effort or thousands of lines of code should be considered a red flag. Consider how the change could be split up into smaller, incremental changes. That way, maintainers can provide feedback more quickly and contributors have less risk of rework. And open a GitHub issue with your idea if it trends this way -- it's faster to align on the front end than chase a merge afterwards.
 
@@ -102,7 +102,7 @@ This project follows [Semantic Versioning 2.0](https://semver.org/) to determine
 
 ## Get in touch
 
-Visit the [Get In Touch](https://openrtx.org/#/get_in_touch) page for the best ways to reach out. As always, leverage GitHub issues for reporting bugs and feature requests.
+Visit the [Get In Touch](https://OpenOveja-c62.org/#/get_in_touch) page for the best ways to reach out. As always, leverage GitHub issues for reporting bugs and feature requests.
 
 ## Code of Conduct
 

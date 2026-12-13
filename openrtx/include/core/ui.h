@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -21,7 +21,7 @@ extern "C" {
 void ui_init();
 
 /**
- * This function writes the OpenRTX splash screen image into the framebuffer
+ * This function writes the OpenOveja-c62 splash screen image into the framebuffer
  * centered in the screen space.
  */
 void ui_drawSplashScreen();

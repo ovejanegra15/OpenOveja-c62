@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -267,7 +267,7 @@
 			read-only;
 		};
 
-		/* OpenRTX storage: erased in every factory dump examined */
+		/* OpenOveja-c62 storage: erased in every factory dump examined */
 		storage_partition: partition@2b0000 {
 			reg = <0x2b0000 0xa0000>;
 		};

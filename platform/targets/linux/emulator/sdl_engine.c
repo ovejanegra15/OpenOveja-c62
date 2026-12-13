@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -252,8 +252,8 @@ void sdlEngine_init()
     // Set audio stream name hints before any SDL subsystem init so they take
     // effect when the first audio device is opened. SDL_HINT_APP_NAME works on
     // macOS (Core Audio); the DEVICE hints are Linux-specific but harmless.
-    SDL_SetHint(SDL_HINT_APP_NAME, "OpenRTX");
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, "OpenRTX");
+    SDL_SetHint(SDL_HINT_APP_NAME, "OpenOveja-c62");
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_APP_NAME, "OpenOveja-c62");
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Communications");
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_AUDIO) < 0) {
@@ -267,7 +267,7 @@ void sdlEngine_init()
 
     chan_init(&fb_sync);
 
-    window = SDL_CreateWindow("OpenRTX", SDL_WINDOWPOS_UNDEFINED,
+    window = SDL_CreateWindow("OpenOveja-c62", SDL_WINDOWPOS_UNDEFINED,
                               SDL_WINDOWPOS_UNDEFINED, CONFIG_SCREEN_WIDTH * 3,
                               CONFIG_SCREEN_HEIGHT * 3, SDL_WINDOW_SHOWN);
 

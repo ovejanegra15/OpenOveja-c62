@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -14,9 +14,9 @@ extern "C" {
 #endif
 
 /**
- * OpenRTX gpioDev instances backed by Zephyr GPIO controllers.
+ * OpenOveja-c62 gpioDev instances backed by Zephyr GPIO controllers.
  *
- * These allow generic OpenRTX drivers, based on the gpioPin API, to run on
+ * These allow generic OpenOveja-c62 drivers, based on the gpioPin API, to run on
  * Zephyr targets such as the Retevis C62 (CSK6011B), where GPIOs are owned
  * by the Zephyr device model.
  *
