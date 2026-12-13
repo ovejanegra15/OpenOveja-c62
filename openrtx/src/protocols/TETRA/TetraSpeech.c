@@ -373,7 +373,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             && slotQ[tn] >= Q_LOCK && slotN[tn] >= Q_SAMPLES
             && (!sp.bfi[0] || !sp.bfi[1])
             && (st.talker == 0 || t->talker_ssi == 0 || t->talker_ssi == st.talker);
-        if (incomingClearFrame && slotQ[followTn] < Q_LOCK) {
+        bool verifiedTalkerClear = (st.talker != 0 && t->talker_ssi == st.talker && incomingClearFrame);
+        if ((incomingClearFrame && slotQ[followTn] < Q_LOCK)
+            || (verifiedTalkerClear && slotQ[followTn] < 200)) {
             followTn = tn;
             pthread_mutex_lock(&queueMutex);
             queueHead = queueCount = 0;
