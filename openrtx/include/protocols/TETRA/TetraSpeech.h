@@ -44,6 +44,11 @@ void tetraSpeech_stop(void);
 void tetraSpeech_traffic(const struct tetra_traffic *t);
 
 /**
+ * Timeslot currently followed by speech playback (1..4), or 0 if none.
+ */
+uint8_t tetraSpeech_followedTn(void);
+
+/**
  * Speech statistics since boot, for test and remote control.
  *
  * @param frames: speech frames decoded (two per traffic slot).

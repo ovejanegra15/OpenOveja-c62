@@ -251,6 +251,15 @@ uint8_t tetraSpeech_slot(void)
     return forcedTn;
 }
 
+uint8_t tetraSpeech_followedTn(void)
+{
+    if (!running || followTn == 0)
+        return 0;
+    if (getTick() - followLast >= FOLLOW_HOLD_MS)
+        return 0;
+    return followTn;
+}
+
 void tetraSpeech_traffic(const struct tetra_traffic *t)
 {
     if (!running || t->encrypted || t->circuit_type != 0)
@@ -359,7 +368,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         bool hasClearTalker = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
         bool partialStart = (hasClearTalker && slotN[tn] <= 3 && (sp.bfi[0] != sp.bfi[1] || t->talker_ssi == 0));
         if (!tetraStatus_slotClear(tn) || slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES
-            || partialStart || sp.bfi[0] || sp.bfi[1]
+            || partialStart
             || (hasClearTalker && t->talker_ssi != 0 && t->talker_ssi != st.talker))
             return;
         followTn = tn;
