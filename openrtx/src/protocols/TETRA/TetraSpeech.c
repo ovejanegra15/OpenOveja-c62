@@ -369,11 +369,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             pthread_mutex_unlock(&queueMutex);
         }
     } else if (tn != followTn) {
+        bool hasClearTalker = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
         bool incomingClearFrame = tetraStatus_slotClear(tn)
             && slotQ[tn] >= Q_LOCK && slotN[tn] >= Q_SAMPLES
             && (!sp.bfi[0] || !sp.bfi[1])
-            && (st.talker == 0 || t->talker_ssi == 0 || t->talker_ssi == st.talker);
-        bool verifiedTalkerClear = (st.talker != 0 && t->talker_ssi == st.talker && incomingClearFrame);
+            && (!hasClearTalker || t->talker_ssi == st.talker);
+        bool verifiedTalkerClear = (hasClearTalker && t->talker_ssi == st.talker
+            && incomingClearFrame && slotQ[tn] >= 160 && slotN[tn] >= 3);
         if ((incomingClearFrame && slotQ[followTn] < Q_LOCK)
             || (verifiedTalkerClear && slotQ[followTn] < 200)) {
             followTn = tn;
