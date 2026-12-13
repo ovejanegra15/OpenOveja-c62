@@ -367,8 +367,9 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (followTn == 0) {
         bool hasClearTalker = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
         bool partialStart = (hasClearTalker && slotN[tn] <= 3 && (sp.bfi[0] != sp.bfi[1] || t->talker_ssi == 0));
-        if (!tetraStatus_slotClear(tn) || slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES
-            || partialStart
+        uint8_t minLockQ = hasClearTalker ? Q_LOCK : 160;
+        if (!tetraStatus_slotClear(tn) || slotQ[tn] < minLockQ || slotN[tn] < Q_SAMPLES
+            || partialStart || sp.bfi[0] || sp.bfi[1]
             || (hasClearTalker && t->talker_ssi != 0 && t->talker_ssi != st.talker))
             return;
         followTn = tn;
@@ -379,12 +380,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         }
     } else if (tn != followTn) {
         bool hasClearTalker = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0);
+        bool cleanBothHalves = (!sp.bfi[0] && !sp.bfi[1]);
         bool incomingClearFrame = tetraStatus_slotClear(tn)
             && slotQ[tn] >= Q_LOCK && slotN[tn] >= Q_SAMPLES
             && (!sp.bfi[0] || !sp.bfi[1])
             && (!hasClearTalker || t->talker_ssi == st.talker);
         bool verifiedTalkerClear = (hasClearTalker && t->talker_ssi == st.talker
-            && incomingClearFrame && slotQ[tn] >= 160 && slotN[tn] >= 3);
+            && incomingClearFrame && cleanBothHalves && slotQ[tn] >= 160 && slotN[tn] >= 3);
         if ((incomingClearFrame && slotQ[followTn] < Q_LOCK)
             || (verifiedTalkerClear && slotQ[followTn] < 200)) {
             followTn = tn;
