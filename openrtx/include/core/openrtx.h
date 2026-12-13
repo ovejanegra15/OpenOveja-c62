@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OpenOveja-c62_H
-#define OpenOveja-c62_H
+#ifndef openovejac62_H
+#define openovejac62_H
 
 #include <stddef.h>
 

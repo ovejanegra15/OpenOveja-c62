@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OpenOveja-c62_TETRA_DEMOD_H
-#define OpenOveja-c62_TETRA_DEMOD_H
+#ifndef openovejac62_TETRA_DEMOD_H
+#define openovejac62_TETRA_DEMOD_H
 
 #include <stdbool.h>
 #include <stddef.h>
