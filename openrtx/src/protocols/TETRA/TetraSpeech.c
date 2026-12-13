@@ -23,7 +23,7 @@
 #define PREBUFFER_FRAMES 8  /* 240 ms: smoother jitter buffer */
 #define SILENCE_FRAMES 50   /* ~1.5 s of 30 ms frames */
 #define THREAD_STACK 4096
-#define FOLLOW_HOLD_MS 1800 /* Keep following a timeslot this long */
+#define FOLLOW_HOLD_MS 1100 /* Keep following a timeslot this long */
 
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
@@ -353,7 +353,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && (!sp.bfi[0] || !sp.bfi[1]));
     uint8_t prevFollow = followTn;
     if (followTn == 0) {
-        if (slotN[tn] < 4 || slotQ[tn] < Q_LOCK || (!clearCallActive && slotN[tn] < Q_SAMPLES))
+        if (slotQ[tn] < Q_LOCK || slotN[tn] < Q_SAMPLES)
             return;
         followTn = tn;
         if (prevFollow != 0 && followTn != prevFollow) {
