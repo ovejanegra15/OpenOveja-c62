@@ -68,6 +68,23 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  * 0 = also accept frames without talker (as before).
  */
 #define AUTO_STRICT_TALKER 0
+/*
+ * Clear speech or ciphertext? The two frames of a slot are 30 ms apart. In clear
+ * speech much of a frame (spectrum, pitch, gains) is close to the one before;
+ * in an encrypted call the bits are random, so about half of the 137 bits
+ * differ. Per slot, a running mean of the number of bits that differ between
+ * the two frames of each decoded slot (times 16). A slot is followed only when
+ * no other active slot is clearly less random than it.
+ */
+#define H_MIN_SAMPLES 8     /* Slots measured before they are compared */
+#define H_MARGIN (2 * 16)   /* Another slot this much lower (bits) wins */
+#define H_SWITCH_MARGIN (5 * 16) /* To leave the followed slot for another */
+#define H_SWITCH_SAMPLES 12
+#define H_ACTIVE_MS 600     /* A slot seen this recently takes part */
+#define H_WAIT_MS 900       /* Wait this long for a slot to be measured */
+static uint16_t slotH[5];       /* Mean differing bits x16; ~1096 if random */
+static uint8_t slotHn[5];       /* Samples, saturating */
+static long long slotFirst[5];  /* When the slot appeared afresh */
 static uint8_t slotQ[5];       /* Timeslots 1..4 */
 static uint8_t slotN[5];       /* Pairs decoded, saturating */
 static uint8_t slotSkip[5];
@@ -190,6 +207,9 @@ void tetraSpeech_start(void)
     memset(slotQ, 0, sizeof(slotQ));
     memset(slotN, 0, sizeof(slotN));
     memset(slotSeen, 0, sizeof(slotSeen));
+    memset(slotH, 0, sizeof(slotH));
+    memset(slotHn, 0, sizeof(slotHn));
+    memset(slotFirst, 0, sizeof(slotFirst));
     stopRequest = false;
 
     pthread_attr_init(&attr);
@@ -265,6 +285,28 @@ uint8_t tetraSpeech_followedTn(void)
     if (getTick() - followLast >= FOLLOW_HOLD_MS)
         return 0;
     return followTn;
+}
+
+/**
+ * May this slot be followed: is no other active slot clearly less random?
+ * A slot that has just appeared is waited for a little, to be measured.
+ */
+static bool hBest(uint8_t tn, long long now)
+{
+    if (slotHn[tn] < H_MIN_SAMPLES)
+        return false;
+    for (uint8_t o = 1; o <= 4; o++) {
+        if (o == tn || now - slotSeen[o] >= H_ACTIVE_MS)
+            continue;
+        if (slotHn[o] < H_MIN_SAMPLES) {
+            if (now - slotFirst[o] < H_WAIT_MS)
+                return false;
+            continue;
+        }
+        if (slotH[o] + H_MARGIN < slotH[tn])
+            return false;
+    }
+    return true;
 }
 
 void tetraSpeech_traffic(const struct tetra_traffic *t)
@@ -350,7 +392,10 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         slotQ[tn] = 0;
         slotN[tn] = 0;
         slotSkip[tn] = 0;
+        slotHn[tn] = 0;
     }
+    if (slotN[tn] == 0 && slotHn[tn] == 0 && now - slotSeen[tn] > H_ACTIVE_MS)
+        slotFirst[tn] = now;
     slotSeen[tn] = now;
 
     /* Another slot than the followed one: only keep its quality up to date */
@@ -369,6 +414,19 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
     if (slotN[tn] < 255)
         slotN[tn]++;
 
+    if (!sp.bfi[0] && !sp.bfi[1]) {
+        unsigned d = 0;
+        for (int k = 0; k < OA_FRAME_BITS; k++)
+            d += (sp.bits[0][k] ^ sp.bits[1][k]) & 1;
+        int s16 = (int)(d * 16);
+        if (slotHn[tn] == 0)
+            slotH[tn] = (uint16_t)s16;
+        else
+            slotH[tn] = (uint16_t)((int)slotH[tn] + (s16 - (int)slotH[tn]) / 8);
+        if (slotHn[tn] < 255)
+            slotHn[tn]++;
+    }
+
     bool clearCallActive = (st.call && !st.callEncrypted && st.callDst != 0 && st.talker != 0 && t->talker_ssi != 0 && t->talker_ssi == st.talker && (!sp.bfi[0] || !sp.bfi[1]));
     uint8_t prevFollow = followTn;
     if (followTn == 0) {
@@ -377,6 +435,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         uint8_t minLockQ = hasClearTalker ? Q_LOCK : 160;
         if (!tetraStatus_slotClear(tn) || slotQ[tn] < minLockQ || slotN[tn] < Q_SAMPLES
             || partialStart || sp.bfi[0] || sp.bfi[1]
+            || !hBest(tn, now)
             || (AUTO_STRICT_TALKER && t->talker_ssi != st.talker)
             || (hasClearTalker && t->talker_ssi != 0 && t->talker_ssi != st.talker))
             return;
@@ -395,8 +454,12 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             && (!hasClearTalker || t->talker_ssi == st.talker);
         bool verifiedTalkerClear = (hasClearTalker && t->talker_ssi == st.talker
             && incomingClearFrame && cleanBothHalves && slotQ[tn] >= 160 && slotN[tn] >= 3);
+        bool lessRandom = slotHn[tn] >= H_SWITCH_SAMPLES
+            && slotHn[followTn] >= H_MIN_SAMPLES
+            && slotH[tn] + H_SWITCH_MARGIN < slotH[followTn];
         if ((incomingClearFrame && slotQ[followTn] < Q_LOCK)
-            || (verifiedTalkerClear && slotQ[followTn] < 200)) {
+            || (verifiedTalkerClear && slotQ[followTn] < 200)
+            || (incomingClearFrame && lessRandom)) {
             followTn = tn;
             pthread_mutex_lock(&queueMutex);
             queueHead = queueCount = 0;
@@ -419,6 +482,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         return;
 
     pushFrames(&sp);
+}
+
+/** Mean differing bits between the two frames of each slot, for the screen. */
+void tetraSpeech_randomness(uint8_t h[4])
+{
+    for (int i = 0; i < 4; i++)
+        h[i] = slotHn[i + 1] < 2 ? 0 : (uint8_t)(slotH[i + 1] / 16);
 }
 
 /** Quality of the four timeslots, 0..254, for the diagnostics. */
@@ -477,6 +547,11 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
 void tetraSpeech_quality(uint8_t q[4])
 {
     q[0] = q[1] = q[2] = q[3] = 0;
+}
+
+void tetraSpeech_randomness(uint8_t h[4])
+{
+    h[0] = h[1] = h[2] = h[3] = 0;
 }
 
 void tetraSpeech_setSlot(uint8_t tn)

@@ -57,6 +57,7 @@ static uint8_t dbgCallUm, dbgCallTs;
 static uint32_t dbgCallSrc;
 
 void tetraSpeech_quality(uint8_t q[4]);
+void tetraSpeech_randomness(uint8_t h[4]);
 
 /** Call event: remember who talks on which usage marker and timeslot. */
 static void noteCall(const struct tetra_call *c)
@@ -178,7 +179,11 @@ void tetraStatus_debug(char *buf, size_t len, unsigned page)
         snprintf(buf, len, "b%u s%u B%u S%u N%u", (unsigned)bursts,
                  (unsigned)streams, (unsigned)busy, (unsigned)noStream,
                  (unsigned)noBuffer);
-    else
+    else if (page == 9 && (getTick() / 2500) % 2 == 1) {
+        uint8_t h[4];
+        tetraSpeech_randomness(h);
+        snprintf(buf, len, "h %u %u %u %u", h[0], h[1], h[2], h[3]);
+    } else
         snprintf(buf, len, "r%u F%u B%u P%u", (unsigned)dbgRefused,
                  (unsigned)frames, (unsigned)bad, (unsigned)played);
     pthread_mutex_unlock(&statusMutex);
