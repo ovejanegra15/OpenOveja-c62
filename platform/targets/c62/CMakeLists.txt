@@ -179,7 +179,7 @@ target_compile_definitions(app PRIVATE PLATFORM_C62)
 # local copy for offline builds. Either way it ends up next to zephyr.bin.
 #
 set(C62_DSP_FIRMWARE_URL
-    "https://raw.githubusercontent.com/OpenOveja-c62/lsf-zephyr-sdk/2ac605527dcde3e90c814bb4175546cc7fbd36da/resources/dsp_firmware.bin")
+    "https://github.com/sp5wwp/openoveja-c62/releases/download/c62-latest/dsp_firmware.bin")
 set(C62_DSP_FIRMWARE_SHA256
     "9579b617f048c646465118f6d0b9e1b765b4d7d811ff9c8649c5754fe45a8903")
 set(C62_DSP_FIRMWARE_OUT ${CMAKE_BINARY_DIR}/zephyr/dsp_firmware.bin)
