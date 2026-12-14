@@ -61,6 +61,13 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
 #define Q_SAMPLES 3        /* Require 3 decoded pairs before locking onto a slot */
 #define PROBE_EVERY 4      /* Slots not followed: decode one of this many */
 #define SLOT_STALE_MS 3000 /* A slot silent this long starts afresh */
+/*
+ * Auto: only start following a slot whose frames carry the talker shown on
+ * the screen (talker_ssi == the ISSI of the top line). Slots of calls whose
+ * signalling cannot be read come without a talker, and are the whistles.
+ * 0 = also accept frames without talker (as before).
+ */
+#define AUTO_STRICT_TALKER 1
 static uint8_t slotQ[5];       /* Timeslots 1..4 */
 static uint8_t slotN[5];       /* Pairs decoded, saturating */
 static uint8_t slotSkip[5];
@@ -370,6 +377,7 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         uint8_t minLockQ = hasClearTalker ? Q_LOCK : 160;
         if (!tetraStatus_slotClear(tn) || slotQ[tn] < minLockQ || slotN[tn] < Q_SAMPLES
             || partialStart || sp.bfi[0] || sp.bfi[1]
+            || (AUTO_STRICT_TALKER && t->talker_ssi != st.talker)
             || (hasClearTalker && t->talker_ssi != 0 && t->talker_ssi != st.talker))
             return;
         followTn = tn;
