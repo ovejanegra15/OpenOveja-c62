@@ -67,7 +67,7 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  * signalling cannot be read come without a talker, and are the whistles.
  * 0 = also accept frames without talker (as before).
  */
-#define AUTO_STRICT_TALKER 1
+#define AUTO_STRICT_TALKER 0
 static uint8_t slotQ[5];       /* Timeslots 1..4 */
 static uint8_t slotN[5];       /* Pairs decoded, saturating */
 static uint8_t slotSkip[5];
