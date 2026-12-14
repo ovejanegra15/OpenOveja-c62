@@ -11,10 +11,10 @@
 Every push builds the C62 firmware in GitHub Actions (the "Build C62"
 workflow, with the Docker image below and the default options). The latest
 build of the `c62/tetra` branch is the
-[`c62-latest`](https://github.com/sp5wwp/OpenRTX/releases/tag/c62-latest)
+[`c62-latest`](https://github.com/sp5wwp/openoveja-c62/releases/tag/c62-latest)
 pre-release, downloadable without a GitHub account:
-[`zephyr.bin`](https://github.com/sp5wwp/OpenRTX/releases/download/c62-latest/zephyr.bin),
-[`dsp_firmware.bin`](https://github.com/sp5wwp/OpenRTX/releases/download/c62-latest/dsp_firmware.bin),
+[`zephyr.bin`](https://github.com/sp5wwp/openoveja-c62/releases/download/c62-latest/zephyr.bin),
+[`dsp_firmware.bin`](https://github.com/sp5wwp/openoveja-c62/releases/download/c62-latest/dsp_firmware.bin),
 their SHA-256 sums and `FLASHING.txt`. Flash them as in section 2.
 Builds of other branches and pull requests are in the `openrtx-c62` artifact
 of their run (a GitHub account is needed to download artifacts).
@@ -33,7 +33,7 @@ mkdir c62-ws && cd c62-ws
 git clone -b c62/tetra https://github.com/sp5wwp/OpenRTX.git
 
 # Build the image once (5-10 minutes, ~2 GB)
-docker build -t openrtx-c62 OpenRTX/scripts/c62
+docker build -t openrtx-c62 openoveja-c62/scripts/c62
 
 # Build the firmware. The first run downloads the Zephyr fork (~1.5 min).
 docker run --rm -it --user "$(id -u):$(id -g)" \
@@ -44,8 +44,8 @@ The outputs are:
 
 | File | Flash at |
 |---|---|
-| `OpenRTX/build_c62/zephyr/zephyr.bin` | `0x000000` |
-| `OpenRTX/build_c62/zephyr/dsp_firmware.bin` (downloaded, hash-checked) | `0x100000` |
+| `openoveja-c62/build_c62/zephyr/zephyr.bin` | `0x000000` |
+| `openoveja-c62/build_c62/zephyr/dsp_firmware.bin` (downloaded, hash-checked) | `0x100000` |
 
 Run the same `docker run` command after each code change. The build is
 incremental.
@@ -71,7 +71,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" \
 | `C62_REG43_SWEEP_MS` | `1400` | Recorded time per sweep value (one burst covers all 7 values) |
 
 CMake remembers options in `build_c62`. To drop one, pass it again with its
-default value or delete `OpenRTX/build_c62`.
+default value or delete `openoveja-c62/build_c62`.
 
 Notes:
 
@@ -95,8 +95,8 @@ one.
 cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin
 
 cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all \
-    0x100000 OpenRTX/build_c62/zephyr/dsp_firmware.bin \
-    0x000000 OpenRTX/build_c62/zephyr/zephyr.bin
+    0x100000 openoveja-c62/build_c62/zephyr/dsp_firmware.bin \
+    0x000000 openoveja-c62/build_c62/zephyr/zephyr.bin
 ```
 
 ## 3. Capture the RX baseband
@@ -108,7 +108,7 @@ emphasis, no DC filters and the wide `REG_43`. Then:
 
 ```bash
 pip install pyserial
-python3 OpenRTX/scripts/c62_bbdump.py -p /dev/ttyUSB0 -t 200 -o tetra
+python3 openoveja-c62/scripts/c62_bbdump.py -p /dev/ttyUSB0 -t 200 -o tetra
 ```
 
 A 115200-baud cable moves about 11.5 kB/s, and 48 kHz 16-bit audio is
@@ -173,7 +173,7 @@ receivers run until one of them decodes, and the radio changes over about
 two seconds after the signal does. Direct calls and calls through a type 1
 repeater or a gateway are shown with the repeater's or gateway's address.
 DMO comes in single bursts, each from a radio with its own timing and
-frequency; `openrtx/src/protocols/TETRA/TetraBurst.c` demodulates them one
+frequency; `openoveja-c62/src/protocols/TETRA/TetraBurst.c` demodulates them one
 by one. `tests/platform/c62_dmo_host.c` runs it on a capture.
 
 The main screen shows:
@@ -205,7 +205,7 @@ The demodulator figures on line 1, e.g. `e11% -234Hz o0 r1`:
 
 How it works: the BK4819 runs the same flat, wide receive path as M17
 (`REG_43 = 0x7e28`, AF bypass). The 48 kHz discriminator output goes to
-`openrtx/src/protocols/TETRA/TetraDemod.c`: integrate-and-dump over each
+`openoveja-c62/src/protocols/TETRA/TetraDemod.c`: integrate-and-dump over each
 symbol, a timing loop for the sample clock offset, a running fit of gain
 and carrier offset, and a 9-tap equalizer seeded with taps measured on the
 C62 (`CONFIG_TETRA_EQ_INIT` in `hwconfig.h`). Its soft bits go to libtetra.
@@ -230,8 +230,8 @@ of the baseband dump (magic `A5 5A C3 3D`) between its sample packets, so
 the dump keeps working.
 
 ```bash
-python3 OpenRTX/scripts/c62_remote.py -p /dev/ttyUSB0 ping "m t" "f 438275000" s
-python3 OpenRTX/scripts/c62_remote.py -p /dev/ttyUSB0 --watch 1000
+python3 openoveja-c62/scripts/c62_remote.py -p /dev/ttyUSB0 ping "m t" "f 438275000" s
+python3 openoveja-c62/scripts/c62_remote.py -p /dev/ttyUSB0 --watch 1000
 ```
 
 | Command | Effect |

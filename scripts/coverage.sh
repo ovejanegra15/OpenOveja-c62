@@ -52,8 +52,8 @@ mkdir -p "${REPORT_DIR}"
 GCOVR_ARGS=(
     "${BUILD_DIR}"
     --root .
-    --filter 'openrtx/src/'
-    --filter 'openrtx/include/'
+    --filter 'openoveja-c62/src/'
+    --filter 'openoveja-c62/include/'
     --exclude '.*subprojects.*'
     --exclude '.*test.*'
     --cobertura "${REPORT_DIR}/cobertura.xml"

@@ -125,10 +125,10 @@ if(C62_TETRA)
     $<TARGET_PROPERTY:zephyr_interface,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
   target_link_libraries(app PRIVATE tetra)
   target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraBurst.c
-    ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraDemod.c
-    ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraStatus.c
-    ${OPENRTX_ROOT}/openrtx/src/rtx/OpMode_TETRA.cpp)
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraBurst.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraDemod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraStatus.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_TETRA.cpp)
   target_compile_definitions(app PRIVATE CONFIG_TETRA)
   if(C62_TETRA_IF_DC_FILTER)
     target_compile_definitions(app PRIVATE C62_TETRA_IF_DC_FILTER)
@@ -151,7 +151,7 @@ if(C62_TETRA)
     target_compile_definitions(app PRIVATE CONFIG_TETRA_SPEECH)
   endif()
   target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraSpeech.c)
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
 endif()
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
@@ -179,7 +179,7 @@ target_compile_definitions(app PRIVATE PLATFORM_C62)
 # local copy for offline builds. Either way it ends up next to zephyr.bin.
 #
 set(C62_DSP_FIRMWARE_URL
-    "https://raw.githubusercontent.com/OpenRTX/lsf-zephyr-sdk/2ac605527dcde3e90c814bb4175546cc7fbd36da/resources/dsp_firmware.bin")
+    "https://raw.githubusercontent.com/openoveja-c62/lsf-zephyr-sdk/2ac605527dcde3e90c814bb4175546cc7fbd36da/resources/dsp_firmware.bin")
 set(C62_DSP_FIRMWARE_SHA256
     "9579b617f048c646465118f6d0b9e1b765b4d7d811ff9c8649c5754fe45a8903")
 set(C62_DSP_FIRMWARE_OUT ${CMAKE_BINARY_DIR}/zephyr/dsp_firmware.bin)

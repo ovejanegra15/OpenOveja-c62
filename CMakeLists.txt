@@ -80,7 +80,7 @@ target_compile_definitions(app
 target_include_directories(app
   PRIVATE
 
-    openrtx/include
+    openoveja-c62/include
     platform
 
     subprojects/codec2
@@ -94,47 +94,47 @@ target_include_directories(app
 target_sources(app
   PRIVATE
 
-    openrtx/src/main.c
-    openrtx/src/core/state.c
-    openrtx/src/core/threads.c
-    openrtx/src/core/battery.c
-    openrtx/src/core/graphics.c
-    openrtx/src/core/input.c
-    openrtx/src/core/utils.c
-    openrtx/src/core/queue.c
-    openrtx/src/core/chan.c
-    openrtx/src/core/gps.c
-    openrtx/src/core/dsp.cpp
-    openrtx/src/core/cps.c
-    openrtx/src/core/crc.c
-    openrtx/src/core/datetime.c
-    openrtx/src/core/openrtx.c
-    openrtx/src/core/audio_codec.c
-    openrtx/src/core/audio_stream.c
-    openrtx/src/core/audio_path.cpp
-    openrtx/src/core/data_conversion.c
-    openrtx/src/core/memory_profiling.cpp
-    openrtx/src/core/voicePrompts.c
-    openrtx/src/core/voicePromptUtils.c
-    openrtx/src/core/voicePromptData.S
-    openrtx/src/core/nvmem_access.c
-    openrtx/src/rtx/rtx.cpp
-    openrtx/src/rtx/OpMode_FM.cpp
-    openrtx/src/rtx/OpMode_M17.cpp
-    openrtx/src/protocols/M17/DSP.cpp
-    openrtx/src/protocols/M17/Golay.cpp
-    openrtx/src/protocols/M17/Callsign.cpp
-    openrtx/src/protocols/M17/MetaText.cpp
-    openrtx/src/protocols/M17/Modulator.cpp
-    openrtx/src/protocols/M17/Demodulator.cpp
-    openrtx/src/protocols/M17/FrameEncoder.cpp
-    openrtx/src/protocols/M17/FrameDecoder.cpp
-    openrtx/src/protocols/M17/LinkSetupFrame.cpp
+    openoveja-c62/src/main.c
+    openoveja-c62/src/core/state.c
+    openoveja-c62/src/core/threads.c
+    openoveja-c62/src/core/battery.c
+    openoveja-c62/src/core/graphics.c
+    openoveja-c62/src/core/input.c
+    openoveja-c62/src/core/utils.c
+    openoveja-c62/src/core/queue.c
+    openoveja-c62/src/core/chan.c
+    openoveja-c62/src/core/gps.c
+    openoveja-c62/src/core/dsp.cpp
+    openoveja-c62/src/core/cps.c
+    openoveja-c62/src/core/crc.c
+    openoveja-c62/src/core/datetime.c
+    openoveja-c62/src/core/openrtx.c
+    openoveja-c62/src/core/audio_codec.c
+    openoveja-c62/src/core/audio_stream.c
+    openoveja-c62/src/core/audio_path.cpp
+    openoveja-c62/src/core/data_conversion.c
+    openoveja-c62/src/core/memory_profiling.cpp
+    openoveja-c62/src/core/voicePrompts.c
+    openoveja-c62/src/core/voicePromptUtils.c
+    openoveja-c62/src/core/voicePromptData.S
+    openoveja-c62/src/core/nvmem_access.c
+    openoveja-c62/src/rtx/rtx.cpp
+    openoveja-c62/src/rtx/OpMode_FM.cpp
+    openoveja-c62/src/rtx/OpMode_M17.cpp
+    openoveja-c62/src/protocols/M17/DSP.cpp
+    openoveja-c62/src/protocols/M17/Golay.cpp
+    openoveja-c62/src/protocols/M17/Callsign.cpp
+    openoveja-c62/src/protocols/M17/MetaText.cpp
+    openoveja-c62/src/protocols/M17/Modulator.cpp
+    openoveja-c62/src/protocols/M17/Demodulator.cpp
+    openoveja-c62/src/protocols/M17/FrameEncoder.cpp
+    openoveja-c62/src/protocols/M17/FrameDecoder.cpp
+    openoveja-c62/src/protocols/M17/LinkSetupFrame.cpp
 
-    openrtx/src/ui/default/ui.c
-    openrtx/src/ui/default/ui_main.c
-    openrtx/src/ui/default/ui_menu.c
-    openrtx/src/ui/default/ui_strings.c
+    openoveja-c62/src/ui/default/ui.c
+    openoveja-c62/src/ui/default/ui_main.c
+    openoveja-c62/src/ui/default/ui_menu.c
+    openoveja-c62/src/ui/default/ui_strings.c
 
     subprojects/codec2/src/dump.c
     subprojects/codec2/src/lpc.c

@@ -31,5 +31,5 @@ west build -b c62 -d build_c62 . -- "$@"
 
 echo
 echo "Done. Flash with cskburn (radio in burn mode):"
-echo "  OpenRTX/build_c62/zephyr/zephyr.bin       at 0x000000"
-echo "  OpenRTX/build_c62/zephyr/dsp_firmware.bin at 0x100000"
+echo "  openoveja-c62/build_c62/zephyr/zephyr.bin       at 0x000000"
+echo "  openoveja-c62/build_c62/zephyr/dsp_firmware.bin at 0x100000"

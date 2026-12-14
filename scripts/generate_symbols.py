@@ -19,8 +19,8 @@
 # Usage:
 #
 # 1. Find your source svg; https://pictogrammers.com/library/mdi/ is a good resource
-# 2. Add your source svg to openrtx/include/fonts/symbols/sources
-# 3. Execute this script; the corresponding `.h` files in the openrtx/include/fonts/symbols directory will regenerate
+# 2. Add your source svg to openoveja-c62/include/fonts/symbols/sources
+# 3. Execute this script; the corresponding `.h` files in the openoveja-c62/include/fonts/symbols directory will regenerate
 # 4. Refer to the `symbols/symbols.h` file to find the enum that corresponds with your new symbol
 # 5. Utilize the `gfx_printSymbol()` method with your enum to access your symbol
 
@@ -32,7 +32,7 @@ import os
 
 absolute_path = os.path.dirname(__file__)
 
-symbol_source_dir = "../openrtx/include/fonts/symbols/sources/"
+symbol_source_dir = "../openoveja-c62/include/fonts/symbols/sources/"
 
 debug = False
 sizes = [5, 6, 8]
@@ -157,11 +157,11 @@ for size in sizes:
     font = FontDefinition("Symbols", size)
     for symbol in symbols:
         font.addGlyph(os.path.join(absolute_path, symbol_source_dir + symbol), symbol)
-    with open(os.path.join(absolute_path, "../openrtx/include/fonts/symbols/Symbols{}pt7b.h".format(size)), "w") as f:
+    with open(os.path.join(absolute_path, "../openoveja-c62/include/fonts/symbols/Symbols{}pt7b.h".format(size)), "w") as f:
         f.write(str(font))
 
 # Generate the enum for convenience
-with open(os.path.join(absolute_path, "../openrtx/include/fonts/symbols/symbols.h".format(size)), "w") as f:
+with open(os.path.join(absolute_path, "../openoveja-c62/include/fonts/symbols/symbols.h".format(size)), "w") as f:
     out = dont_edit_banner
     out += "typedef enum {\n"
     symbols.insert(0, "SPACE")

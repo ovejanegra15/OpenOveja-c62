@@ -13,7 +13,7 @@ SPDX-FileCopyrightText = "Terraneo Federico"
 precedence = "override"
 
 [[annotations]]
-path = "openrtx/include/fonts/adafruit/**/*"
+path = "openoveja-c62/include/fonts/adafruit/**/*"
 SPDX-License-Identifier = "Ubuntu-font-1.0"
 SPDX-FileCopyrightText = "2012 Adafruit Industries"
 precedence = "override"
@@ -48,21 +48,21 @@ SPDX-FileCopyrightText = "OpenRTX Contributors"
 # This section is for font glyph sources that were taken from Pictogrammers
 [[annotations]]
 path = [
-    "openrtx/include/fonts/symbols/sources/access-point.svg",
-    "openrtx/include/fonts/symbols/sources/access-point.svg",
-    "openrtx/include/fonts/symbols/sources/alpha-m-box-outline.svg",
-    "openrtx/include/fonts/symbols/sources/call-made.svg",
-    "openrtx/include/fonts/symbols/sources/call-received.svg",
-    "openrtx/include/fonts/symbols/sources/cog.svg",
-    "openrtx/include/fonts/symbols/sources/crosshairs-gps.svg",
-    "openrtx/include/fonts/symbols/sources/crosshairs.svg",
-    "openrtx/include/fonts/symbols/sources/lock.svg",
-    "openrtx/include/fonts/symbols/sources/network.svg",
-    "openrtx/include/fonts/symbols/sources/transmission-tower.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-1.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-2.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-3.svg",
-    "openrtx/include/fonts/symbols/sources/wifi-strength-4.svg"
+    "openoveja-c62/include/fonts/symbols/sources/access-point.svg",
+    "openoveja-c62/include/fonts/symbols/sources/access-point.svg",
+    "openoveja-c62/include/fonts/symbols/sources/alpha-m-box-outline.svg",
+    "openoveja-c62/include/fonts/symbols/sources/call-made.svg",
+    "openoveja-c62/include/fonts/symbols/sources/call-received.svg",
+    "openoveja-c62/include/fonts/symbols/sources/cog.svg",
+    "openoveja-c62/include/fonts/symbols/sources/crosshairs-gps.svg",
+    "openoveja-c62/include/fonts/symbols/sources/crosshairs.svg",
+    "openoveja-c62/include/fonts/symbols/sources/lock.svg",
+    "openoveja-c62/include/fonts/symbols/sources/network.svg",
+    "openoveja-c62/include/fonts/symbols/sources/transmission-tower.svg",
+    "openoveja-c62/include/fonts/symbols/sources/wifi-strength-1.svg",
+    "openoveja-c62/include/fonts/symbols/sources/wifi-strength-2.svg",
+    "openoveja-c62/include/fonts/symbols/sources/wifi-strength-3.svg",
+    "openoveja-c62/include/fonts/symbols/sources/wifi-strength-4.svg"
 ]
 SPDX-License-Identifier = "Apache-2.0"
 SPDX-FileCopyrightText = "Pictogrammers"

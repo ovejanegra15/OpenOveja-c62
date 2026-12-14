@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Checks that every per-language UI string table in openrtx/include/ui/ stays
+Checks that every per-language UI string table in openoveja-c62/include/ui/ stays
 in sync -- with each other, and with the actual stringsTable_t struct.
 
 Two checks, in order:

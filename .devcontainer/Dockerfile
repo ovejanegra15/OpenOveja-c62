@@ -1,11 +1,11 @@
 # Pinned by digest: the "Build and test" workflow rebuilds this Dockerfile on
-# every run using ghcr.io/openrtx/openrtx-devcontainer as a layer cache, and a
+# every run using ghcr.io/openoveja-c62/openrtx-devcontainer as a layer cache, and a
 # floating tag invalidates that cache (and forces a ~30 min toolchain rebuild
 # from flaky GNU mirrors) every time the base image is republished. Bump the
 # digest deliberately; expect one full rebuild when you do.
 FROM ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55
 
-LABEL org.opencontainers.image.source=https://github.com/OpenRTX/OpenRTX
+LABEL org.opencontainers.image.source=https://github.com/openoveja-c62/OpenRTX
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /uvx /bin/
 

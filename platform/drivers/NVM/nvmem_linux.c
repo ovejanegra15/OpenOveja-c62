@@ -80,7 +80,7 @@ static int create_dir(const char *path)
 void nvm_init()
 {
     const char *env_state_path = getenv("XDG_STATE_HOME");
-    const char *openrtx        = "/OpenRTX/";
+    const char *openrtx        = "/openoveja-c62/";
 
     char memory_path[NVM_MAX_PATHLEN];
 

@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   push:
     paths:
-    - 'openrtx/include/fonts/symbols/**/*'
+    - 'openoveja-c62/include/fonts/symbols/**/*'
   pull_request:
     paths:
-      - 'openrtx/include/fonts/symbols/**/*'
+      - 'openoveja-c62/include/fonts/symbols/**/*'
 
 
 jobs:

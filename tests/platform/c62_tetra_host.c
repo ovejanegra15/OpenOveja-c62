@@ -9,8 +9,8 @@
  * libtetra on 48 kHz discriminator audio (a C62 baseband dump or a
  * simulation) the way OpMode_TETRA does, and prints figures of merit.
  *
- *   cc -O2 -I openrtx/include -I <libtetra>/include -I <libtetra>/build/generated
- *      tests/platform/c62_tetra_host.c openrtx/src/protocols/TETRA/TetraDemod.c
+ *   cc -O2 -I openoveja-c62/include -I <libtetra>/include -I <libtetra>/build/generated
+ *      tests/platform/c62_tetra_host.c openoveja-c62/src/protocols/TETRA/TetraDemod.c
  *      <libtetra>/build/libtetra.a -lm -o c62_tetra_host
  *   c62_tetra_host [-r] [-v] [-e] input.wav|input.s16
  *
