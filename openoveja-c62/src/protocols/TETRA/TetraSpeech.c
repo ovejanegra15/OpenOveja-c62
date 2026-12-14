@@ -76,10 +76,19 @@ static volatile uint8_t forcedTn;      /* Timeslot chosen by hand, 0 = auto */
  * the two frames of each decoded slot (times 16). A slot is followed only when
  * no other active slot is clearly less random than it.
  */
-#define H_MIN_SAMPLES 8     /* Slots measured before they are compared */
+#define H_MIN_SAMPLES 6     /* Slots measured before they are compared */
 #define H_MARGIN (2 * 16)   /* Another slot this much lower (bits) wins */
-#define H_SWITCH_MARGIN (5 * 16) /* To leave the followed slot for another */
-#define H_SWITCH_SAMPLES 12
+#define H_SWITCH_MARGIN (3 * 16) /* To leave the followed slot for another */
+#define H_SWITCH_SAMPLES 10
+/*
+ * Absolute limits (bits that differ, times 16). Random bits average 68.5; the
+ * clear speech measured on the C62 sits around 60 to 63. A slot is followed
+ * only at or below H_LOCK_MAX, and let go when it rises to H_DROP or more,
+ * for instance when the call on it is replaced by an encrypted one.
+ */
+#define H_LOCK_MAX (65 * 16)
+#define H_DROP (67 * 16)
+#define H_DROP_SAMPLES 16
 #define H_ACTIVE_MS 600     /* A slot seen this recently takes part */
 #define H_WAIT_MS 900       /* Wait this long for a slot to be measured */
 static uint16_t slotH[5];       /* Mean differing bits x16; ~1096 if random */
@@ -293,7 +302,7 @@ uint8_t tetraSpeech_followedTn(void)
  */
 static bool hBest(uint8_t tn, long long now)
 {
-    if (slotHn[tn] < H_MIN_SAMPLES)
+    if (slotHn[tn] < H_MIN_SAMPLES || slotH[tn] > H_LOCK_MAX)
         return false;
     for (uint8_t o = 1; o <= 4; o++) {
         if (o == tn || now - slotSeen[o] >= H_ACTIVE_MS)
@@ -456,10 +465,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
             && incomingClearFrame && cleanBothHalves && slotQ[tn] >= 160 && slotN[tn] >= 3);
         bool lessRandom = slotHn[tn] >= H_SWITCH_SAMPLES
             && slotHn[followTn] >= H_MIN_SAMPLES
+            && slotH[tn] <= H_LOCK_MAX
             && slotH[tn] + H_SWITCH_MARGIN < slotH[followTn];
+        bool goodFrame = tetraStatus_slotClear(tn) && slotQ[tn] >= Q_LOCK
+            && (!sp.bfi[0] || !sp.bfi[1]);
         if ((incomingClearFrame && slotQ[followTn] < Q_LOCK)
             || (verifiedTalkerClear && slotQ[followTn] < 200)
-            || (incomingClearFrame && lessRandom)) {
+            || (goodFrame && lessRandom)) {
             followTn = tn;
             pthread_mutex_lock(&queueMutex);
             queueHead = queueCount = 0;
@@ -470,6 +482,13 @@ void tetraSpeech_traffic(const struct tetra_traffic *t)
         }
     }
     followLast = now;
+    if (tn == followTn && slotHn[tn] >= H_DROP_SAMPLES && slotH[tn] >= H_DROP) {
+        followTn = 0; /* Its frames became random: encrypted, not speech */
+        pthread_mutex_lock(&queueMutex);
+        queueHead = queueCount = 0;
+        pthread_mutex_unlock(&queueMutex);
+        return;
+    }
     if (slotN[tn] >= 8 && slotQ[tn] < Q_KEEP && !st.voice) {
         followTn = 0;
         pthread_mutex_lock(&queueMutex);
