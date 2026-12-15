@@ -70,7 +70,7 @@ jobs:
           restore-keys: c62-west-
 
       - name: Compile
-        run: docker run --rm -v "$PWD":/work openrtx-c62:ci
+        run: docker run --rm -v "$PWD":/work openrtx-c62:ci c62-build -DC62_BASEBAND_DUMP=OFF
 
       - name: Collect the images
         run: |

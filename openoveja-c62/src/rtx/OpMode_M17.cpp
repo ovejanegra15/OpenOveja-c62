@@ -51,6 +51,7 @@ OpMode_M17::~OpMode_M17()
 
 void OpMode_M17::enable()
 {
+    M17_DBG("mode enabled (traced build)\n");
     codec_init();
     modulator.init();
     demodulator.init();
@@ -178,6 +179,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 {
     if(startRx)
     {
+        M17_DBG("RX start\n");
         demodulator.startBasebandSampling();
 
         radio_enableRx();
