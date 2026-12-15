@@ -24,6 +24,16 @@
 extern mod17Calib_t mod17CalData;
 #endif
 
+#ifdef __ZEPHYR__
+#include <zephyr/sys/printk.h>
+#define M17_DBG(...) printk("[M17] " __VA_ARGS__)
+#else
+#define M17_DBG(...) do { } while (0)
+#endif
+
+// Set when a TX attempt failed: do not retry until the PTT is released
+static bool txFailed = false;
+
 using namespace std;
 using namespace M17;
 
@@ -148,8 +158,12 @@ void OpMode_M17::offState(rtxStatus_t *const status)
         return;
     }
 
-    if(platform_getPttStatus() && (status->txDisable == 0))
+    if(platform_getPttStatus() == false)
+        txFailed = false;
+
+    if(platform_getPttStatus() && (status->txDisable == 0) && (txFailed == false))
     {
+        M17_DBG("PTT pressed, entering TX\n");
         startTx = true;
         status->opStatus = TX;
         return;
@@ -336,9 +350,13 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.reset();
         encoder.encodeLsf(lsf, m17Frame);
 
+        M17_DBG("TX: LSF encoded, requesting mic path\n");
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
+        M17_DBG("TX: mic path = %d\n", (int) txAudioPath);
         if(txAudioPath < 0 || codec_startEncode(txAudioPath) == false)
         {
+            M17_DBG("TX: codec/mic start FAILED, aborting TX\n");
+            txFailed = true;
             // No microphone path or codec thread: do not key the PA at all,
             // otherwise the TX loop would keep sending frames without audio.
             audioPath_release(txAudioPath);
@@ -347,12 +365,16 @@ void OpMode_M17::txState(rtxStatus_t *const status)
             return;
         }
 
+        M17_DBG("TX: codec running, enabling PA\n");
         radio_enableTx();
 
+        M17_DBG("TX: PA on, starting modulator\n");
         modulator.invertPhase(invertTxPhase);
         modulator.start();
+        M17_DBG("TX: modulator started, sending preamble\n");
         modulator.sendPreamble();
         modulator.sendFrame(m17Frame);
+        M17_DBG("TX: preamble + LSF sent\n");
     }
     payload_t dataFrame;
     bool      lastFrame = false;
@@ -402,9 +424,11 @@ void OpMode_M17::txState(rtxStatus_t *const status)
 
     if(lastFrame)
     {
+        M17_DBG("TX: PTT released, sending EOT\n");
         encoder.encodeEotFrame(m17Frame);
         modulator.sendFrame(m17Frame);
         modulator.stop();
+        M17_DBG("TX: done\n");
     }
 }
 

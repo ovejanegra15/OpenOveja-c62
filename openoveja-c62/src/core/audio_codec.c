@@ -21,6 +21,13 @@
 #include "core/dsp.h"
 #include "hwconfig.h"
 
+#ifdef __ZEPHYR__
+#include <zephyr/sys/printk.h>
+#define CODEC_DBG(...) printk("[codec] " __VA_ARGS__)
+#else
+#define CODEC_DBG(...) do { } while (0)
+#endif
+
 #define BUF_SIZE 4
 #define CODEC2_FRAME_SAMPLES 160 /* Samples per codec2 3200-mode frame */
 #define DMA_BUF_SAMPLES (CODEC2_FRAME_SAMPLES * 2) /* Double-buffered DMA */
@@ -198,21 +205,31 @@ static void *encodeFunc(void *arg)
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
+    CODEC_DBG("encode thread started\n");
     stream_sample_t *adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
                                      * sizeof(stream_sample_t));
-    if (adcBuf == NULL)
+    if (adcBuf == NULL) {
+        CODEC_DBG("encode: adcBuf malloc FAILED\n");
         goto exit;
+    }
 
     iStream = audioStream_start(iPath, adcBuf,
                                 DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,
                                 8000 * CONFIG_MIC_OVERSAMPLE,
                                 STREAM_INPUT | BUF_CIRC_DOUBLE);
+    CODEC_DBG("encode: audioStream_start = %d\n", (int)iStream);
     if (iStream < 0)
         goto exit;
 
     dsp_resetState(dcBlock);
     dsp_resetState(decimator);
     codec2 = codec2_create(CODEC2_MODE_3200);
+    if (codec2 == NULL) {
+        CODEC_DBG("encode: codec2_create FAILED (out of memory?)\n");
+        audioStream_terminate(iStream);
+        goto exit;
+    }
+    CODEC_DBG("encode: codec2 ready\n");
 
     while (reqStop == false) {
         // Invalid audio path, quit
@@ -365,8 +382,10 @@ static void *decodeFunc(void *arg)
 static bool startThread(const pathId path, void *(*func)(void *))
 {
     // Bad incoming path
-    if (audioPath_getStatus(path) != PATH_OPEN)
+    if (audioPath_getStatus(path) != PATH_OPEN) {
+        CODEC_DBG("start: path %d not open\n", (int)path);
         return false;
+    }
 
     // Handle access contention when starting the codec thread to ensure that
     // only one call at a time can effectively start the thread.
@@ -401,6 +420,10 @@ static bool startThread(const pathId path, void *(*func)(void *))
 
     pthread_attr_init(&codecAttr);
 
+#ifdef __ZEPHYR__
+    void *codec_thread_stack = NULL;
+#endif
+
 #if defined(_MIOSIX)
     // Set stack size of CODEC2 thread to 16kB.
     pthread_attr_setstacksize(&codecAttr, CODEC2_THREAD_STKSIZE);
@@ -411,15 +434,25 @@ static bool startThread(const pathId path, void *(*func)(void *))
     pthread_attr_setschedparam(&codecAttr, &param);
 #elif defined(__ZEPHYR__)
     // Allocate and set the stack for CODEC2 thread
-    void *codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
+    codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
+    CODEC_DBG("start: stack malloc = %p\n", codec_thread_stack);
+    if (codec_thread_stack == NULL) {
+        running = false;
+        return false;
+    }
     pthread_attr_setstack(&codecAttr, codec_thread_stack,
                           CODEC2_THREAD_STKSIZE);
 #endif
 
     // Start thread
     int ret = pthread_create(&codecThread, &codecAttr, func, &audioPath);
-    if (ret < 0)
+    CODEC_DBG("start: pthread_create = %d\n", ret);
+    if (ret != 0) {
         running = false;
+#ifdef __ZEPHYR__
+        free(codec_thread_stack);
+#endif
+    }
 
     return running;
 }
