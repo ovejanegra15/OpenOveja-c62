@@ -123,6 +123,13 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
     // Blocking call: wait until some data is pushed
     pthread_mutex_lock(&data_mutex);
     while (numElements == 0) {
+        // The codec thread may have exited on its own (stream error, path
+        // closed): nobody would ever signal the condition, so bail out
+        // instead of blocking the caller forever.
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
         pthread_cond_wait(&wakeup_cond, &data_mutex);
     }
 
@@ -155,6 +162,10 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     // Blocking call: wait until there is some free space
     pthread_mutex_lock(&data_mutex);
     while (numElements >= BUF_SIZE) {
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
         pthread_cond_wait(&wakeup_cond, &data_mutex);
     }
 
@@ -165,6 +176,16 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
 
     pthread_mutex_unlock(&data_mutex);
     return 0;
+}
+
+static void codecThreadExit(void)
+{
+    // Clear the flag under the mutex and wake up any thread blocked in
+    // codec_popFrame()/codec_pushFrame(), so it can notice the codec is gone.
+    pthread_mutex_lock(&data_mutex);
+    running = false;
+    pthread_cond_broadcast(&wakeup_cond);
+    pthread_mutex_unlock(&data_mutex);
 }
 
 static void *encodeFunc(void *arg)
@@ -256,7 +277,7 @@ exit:
     if (reqStop == false)
         pthread_detach(pthread_self());
 
-    running = false;
+    codecThreadExit();
     return NULL;
 }
 
@@ -273,7 +294,7 @@ static void *decodeFunc(void *arg)
                                 STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (oStream < 0) {
         pthread_detach(pthread_self());
-        running = false;
+        codecThreadExit();
         return NULL;
     }
 
@@ -337,7 +358,7 @@ static void *decodeFunc(void *arg)
     if (reqStop == false)
         pthread_detach(pthread_self());
 
-    running = false;
+    codecThreadExit();
     return NULL;
 }
 

@@ -337,7 +337,16 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         encoder.encodeLsf(lsf, m17Frame);
 
         txAudioPath = audioPath_request(SOURCE_MIC, SINK_MCU, PRIO_TX);
-        codec_startEncode(txAudioPath);
+        if(txAudioPath < 0 || codec_startEncode(txAudioPath) == false)
+        {
+            // No microphone path or codec thread: do not key the PA at all,
+            // otherwise the TX loop would keep sending frames without audio.
+            audioPath_release(txAudioPath);
+            status->opStatus = OFF;
+            startRx = true;
+            return;
+        }
+
         radio_enableTx();
 
         modulator.invertPhase(invertTxPhase);
@@ -348,9 +357,13 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     payload_t dataFrame;
     bool      lastFrame = false;
 
-    // Wait until there are 16 bytes of compressed speech, then send them
-    codec_popFrame(dataFrame.data(),     true);
-    codec_popFrame(dataFrame.data() + 8, true);
+    dataFrame.fill(0);
+
+    // Wait until there are 16 bytes of compressed speech, then send them.
+    // popFrame fails (instead of blocking) if the codec thread is gone: in
+    // that case just send silence, the PTT check below still ends the TX.
+    if(codec_popFrame(dataFrame.data(),     true) != 0) dataFrame.fill(0);
+    if(codec_popFrame(dataFrame.data() + 8, true) != 0) dataFrame.fill(0);
 
     if(platform_getPttStatus() == false)
     {
