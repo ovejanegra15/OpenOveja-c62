@@ -126,6 +126,18 @@ public:
         return currentLich == 0;
     }
 
+    /**
+     * Get the frame number that the next call to encodeStreamFrame() will
+     * put in the stream frame. Needed to build the AES counter block before
+     * the payload is encoded.
+     *
+     * @return the 15 bit frame number of the next stream frame.
+     */
+    uint16_t nextFrameNumber() const
+    {
+        return streamFrameNumber;
+    }
+
 private:
 
     ConvolutionalEncoder  encoder;           ///< Convolutional encoder.

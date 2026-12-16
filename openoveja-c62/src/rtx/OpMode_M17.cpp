@@ -10,6 +10,7 @@
 #include "interfaces/radio.h"
 #include "protocols/M17/Datatypes.hpp"
 #include "rtx/OpMode_M17.hpp"
+#include "protocols/M17/Crypto.hpp"
 #include "core/audio_codec.h"
 #include <errno.h>
 #include "core/gps.h"
@@ -33,6 +34,10 @@ extern mod17Calib_t mod17CalData;
 
 // Set when a TX attempt failed: do not retry until the PTT is released
 static bool txFailed = false;
+
+// AES-256 state of the transmission in progress
+static bool    txEncrypted = false;
+static uint8_t txIv[M17::Crypto::IV_SIZE];
 
 using namespace std;
 using namespace M17;
@@ -267,9 +272,20 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 bool callMatch = (Callsign(status->source_address) == dst)
                                || dst.isSpecial();
 
+                // Encrypted streams can only be played if they use the AES-256
+                // scheme and the matching key is built into this firmware.
+                // Anything else stays muted instead of playing noise.
+                bool isAes     = (streamType.fields.encType == ENCRYPTION_AES)
+                              && (streamType.fields.encSubType
+                                  == M17::Crypto::SUBTYPE_AES256);
+                bool decrypt   = isAes && M17::Crypto::available();
+                bool audioOk   = (streamType.fields.encType == ENCRYPTION_NONE)
+                              || decrypt;
+
                 // Open audio path only if CAN and callsign match
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
-                if((pthSts == PATH_CLOSED) && (canMatch == true) && (callMatch == true))
+                if((pthSts == PATH_CLOSED) && (canMatch == true)
+                   && (callMatch == true) && audioOk)
                 {
                     rxAudioPath = audioPath_request(SOURCE_MCU, SINK_SPK, PRIO_RX);
                     pthSts = audioPath_getStatus(rxAudioPath);
@@ -283,8 +299,21 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                         codec_startDecode(rxAudioPath);
 
                     StreamFrame sf = decoder.getStreamFrame();
-                    codec_pushFrame(sf.data(),     false);
-                    codec_pushFrame(sf.data() + 8, false);
+
+                    if(decrypt)
+                    {
+                        uint8_t clear[M17::Crypto::PAYLOAD_SIZE];
+                        memcpy(clear, sf.data(), sizeof(clear));
+                        M17::Crypto::crypt(lsf.metadata().raw_data,
+                                           sf.getFrameNumber(), clear);
+                        codec_pushFrame(clear,     false);
+                        codec_pushFrame(clear + 8, false);
+                    }
+                    else
+                    {
+                        codec_pushFrame(sf.data(),     false);
+                        codec_pushFrame(sf.data() + 8, false);
+                    }
                 }
             }
         }
@@ -337,16 +366,35 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         type.fields.dataType = DATATYPE_VOICE;      // Voice data
         type.fields.CAN      = status->can;             // Channel access number
 
-        lsf.setType(type);
-
-        if(strlen(state.settings.M17_meta_text) > 0) {
-            metaText.setText(state.settings.M17_meta_text);
-            metaText.getNextBlock(lsf.metadata());
+        // AES-256 is used for every transmission when a key was compiled in.
+        // The META field carries the IV, so text and GNSS metadata are not
+        // sent on encrypted streams.
+        txEncrypted = M17::Crypto::available();
+        if(txEncrypted)
+        {
+            type.fields.encType    = ENCRYPTION_AES;
+            type.fields.encSubType = M17::Crypto::SUBTYPE_AES256;
         }
 
-        if(state.settings.gps_enabled) {
-            lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
-            gpsTimer = 0;
+        lsf.setType(type);
+
+        if(txEncrypted)
+        {
+            M17::Crypto::generateIv(txIv);
+            memcpy(lsf.metadata().raw_data, txIv, M17::Crypto::IV_SIZE);
+            M17_DBG("TX: AES-256 enabled\n");
+        }
+        else
+        {
+            if(strlen(state.settings.M17_meta_text) > 0) {
+                metaText.setText(state.settings.M17_meta_text);
+                metaText.getNextBlock(lsf.metadata());
+            }
+
+            if(state.settings.gps_enabled) {
+                lsf.setGnssData(&state.gps_data, GNSS_STATION_HANDHELD);
+                gpsTimer = 0;
+            }
         }
 
         encoder.reset();
@@ -396,6 +444,9 @@ void OpMode_M17::txState(rtxStatus_t *const status)
         status->opStatus = OFF;
     }
 
+    if(txEncrypted)
+        M17::Crypto::crypt(txIv, encoder.nextFrameNumber(), dataFrame.data());
+
     encoder.encodeStreamFrame(dataFrame, m17Frame, lastFrame);
     modulator.sendFrame(m17Frame);
 
@@ -404,7 +455,7 @@ void OpMode_M17::txState(rtxStatus_t *const status)
     // will accept an updated LSF.  Schedule the next meta-text block or
     // GPS update at this boundary so the new data is transmitted during
     // the upcoming superframe.
-    if(encoder.superframeBoundary())
+    if(encoder.superframeBoundary() && (txEncrypted == false))
     {
         if(strlen(state.settings.M17_meta_text) > 0) {
             auto lsf = encoder.getCurrentLsf();

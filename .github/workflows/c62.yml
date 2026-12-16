@@ -21,6 +21,9 @@ jobs:
   build-c62:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # Optional M17 AES-256 key (64 hex digits), stored as a repository secret
+      M17_AES_KEY: ${{ secrets.M17_AES_KEY }}
     permissions:
       contents: write # The c62-latest pre-release
     steps:
@@ -70,7 +73,7 @@ jobs:
           restore-keys: c62-west-
 
       - name: Compile
-        run: docker run --rm -v "$PWD":/work openrtx-c62:ci c62-build -DC62_BASEBAND_DUMP=OFF
+        run: docker run --rm -e M17_AES_KEY -v "$PWD":/work openrtx-c62:ci c62-build -DC62_BASEBAND_DUMP=OFF
 
       - name: Collect the images
         run: |
@@ -111,7 +114,7 @@ jobs:
       # c62/tetra branch, at fixed URLs such as
       # https://github.com/<owner>/openoveja-c62/releases/download/c62-latest/zephyr.bin
       - name: Publish the c62-latest pre-release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/c62/tetra'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/c62/tetra' && env.M17_AES_KEY == ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

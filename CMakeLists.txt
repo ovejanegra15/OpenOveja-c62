@@ -77,6 +77,23 @@ target_compile_definitions(app
     GIT_VERSION="${GIT_VER_ID}"
 )
 
+# Optional AES-256 key for M17 voice streams: 64 hex digits, taken from the
+# M17_AES_KEY environment variable (CI secret) or from -DM17_AES_KEY=...
+# Without a key the encryption code is compiled out of use and M17 behaves as
+# a plain, unencrypted stream. The key is never printed.
+if(NOT DEFINED M17_AES_KEY AND DEFINED ENV{M17_AES_KEY})
+  set(M17_AES_KEY "$ENV{M17_AES_KEY}")
+endif()
+if(DEFINED M17_AES_KEY AND NOT "${M17_AES_KEY}" STREQUAL "")
+  if(NOT "${M17_AES_KEY}" MATCHES "^[0-9a-fA-F]+$" OR NOT "${M17_AES_KEY}" MATCHES "^................................................................$")
+    message(FATAL_ERROR "M17_AES_KEY must be exactly 64 hexadecimal digits (256 bits)")
+  endif()
+  target_compile_definitions(app PRIVATE M17_AES_KEY_HEX="${M17_AES_KEY}")
+  message(STATUS "M17: AES-256 encryption ENABLED")
+else()
+  message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
+endif()
+
 target_include_directories(app
   PRIVATE
 
@@ -124,6 +141,7 @@ target_sources(app
     openoveja-c62/src/protocols/M17/DSP.cpp
     openoveja-c62/src/protocols/M17/Golay.cpp
     openoveja-c62/src/protocols/M17/Callsign.cpp
+    openoveja-c62/src/protocols/M17/Crypto.cpp
     openoveja-c62/src/protocols/M17/MetaText.cpp
     openoveja-c62/src/protocols/M17/Modulator.cpp
     openoveja-c62/src/protocols/M17/Demodulator.cpp
