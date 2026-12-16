@@ -220,6 +220,20 @@ rssi_t rtx_getRssi()
     return rssi;
 }
 
+int rtx_addPacketRx(struct pktDesc *desc)
+{
+    OpMode *mode = currMode;
+    if(mode == nullptr) return -ENODEV;
+    return mode->addPacketRx(desc);
+}
+
+int rtx_addPacketTx(struct pktDesc *desc)
+{
+    OpMode *mode = currMode;
+    if(mode == nullptr) return -ENODEV;
+    return mode->addPacketTx(desc);
+}
+
 bool rtx_rxSquelchOpen()
 {
     return currMode->rxSquelchOpen();

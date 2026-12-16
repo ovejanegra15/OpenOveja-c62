@@ -8,6 +8,7 @@
 #define OPMODE_H
 
 #include "interfaces/delays.h"
+#include <cerrno>
 #include "rtx/rtx.h"
 
 /**
@@ -83,6 +84,29 @@ public:
     virtual bool rxSquelchOpen()
     {
         return false;
+    }
+
+    /**
+     * Accept a descriptor to receive one packet, see rtx_addPacketRx().
+     * Called from threads other than the rtx one.
+     *
+     * @return zero if the descriptor was taken, a negative error code
+     * otherwise, in which case the descriptor must be left untouched.
+     */
+    virtual int addPacketRx(struct pktDesc *desc)
+    {
+        (void) desc;
+        return -ENOTSUP;
+    }
+
+    /**
+     * Accept a descriptor to transmit one packet, see rtx_addPacketTx().
+     * Called from threads other than the rtx one.
+     */
+    virtual int addPacketTx(struct pktDesc *desc)
+    {
+        (void) desc;
+        return -ENOTSUP;
     }
 };
 

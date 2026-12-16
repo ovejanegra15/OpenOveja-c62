@@ -95,5 +95,12 @@ const stringsTable_t spanishStrings =
     .CAN               = "CAN",
     .canRxCheck        = "Check RX CAN",
     .metaText          = "Meta Txt",
+    .messages          = "Mensajes",
+    .message           = "Mensaje",
+    .newMessage        = "Nuevo mensaje",
+    .noMessages        = "Sin mensajes",
+    .reply             = "Responder",
+    .send              = "Enviar",
+    .to                = "Para",
 };
 #endif  // SPANISHSTRINGS_H

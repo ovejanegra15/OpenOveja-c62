@@ -7,6 +7,7 @@
 #include "protocols/M17/SmsPacket.hpp"
 #include "protocols/M17/PacketFrame.hpp"
 #include <cstring>
+#include "protocols/M17/m17.h"
 
 namespace M17
 {

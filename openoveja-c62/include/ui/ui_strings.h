@@ -100,6 +100,13 @@ typedef struct
     const char* CAN;
     const char* canRxCheck;
     const char* metaText;
+    const char* messages;
+    const char* message;
+    const char* newMessage;
+    const char* noMessages;
+    const char* reply;
+    const char* send;
+    const char* to;
 }
 stringsTable_t;
 

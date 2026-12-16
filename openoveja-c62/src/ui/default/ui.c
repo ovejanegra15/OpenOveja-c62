@@ -52,6 +52,8 @@
 #include <stdlib.h>
 #include <math.h>
 #include "ui/ui_default.h"
+#include "core/messages.h"
+#include "protocols/M17/MessageSource.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
 #include "interfaces/display.h"
@@ -116,6 +118,13 @@ extern void _ui_drawSettingsVoicePrompts(ui_state_t* ui_state);
 extern void _ui_drawSettingsReset2Defaults(ui_state_t* ui_state);
 extern void _ui_drawSettingsRadio(ui_state_t* ui_state);
 extern bool _ui_drawMacroMenu(ui_state_t* ui_state);
+/* Messages (SMS) screens, their implementation is in "ui_messages.c" */
+extern void _ui_fsmMessagesList(ui_state_t* ui_state, kbd_msg_t msg);
+extern void _ui_fsmMessagesDetail(ui_state_t* ui_state, kbd_msg_t msg);
+extern void _ui_fsmMessagesCompose(ui_state_t* ui_state, kbd_msg_t msg);
+extern void _ui_drawMessagesList(ui_state_t* ui_state);
+extern void _ui_drawMessagesDetail(ui_state_t* ui_state);
+extern void _ui_drawMessagesCompose(ui_state_t* ui_state);
 extern void _ui_reset_menu_anouncement_tracking();
 // TODO: get these from ui strings / currentLanguage
 const char *menu_items[] =
@@ -123,6 +132,7 @@ const char *menu_items[] =
     "Bancos",
     "Canales",
     "Contactos",
+    "Mensajes",
 #ifdef CONFIG_GPS
     "GPS",
 #endif
@@ -1137,7 +1147,7 @@ static void _ui_menuBack(uint8_t prev_state)
     }
 }
 
-static void _ui_textInputReset(char *buf, size_t bufSize)
+void _ui_textInputReset(char *buf, size_t bufSize)
 {
     ui_state.input_number = 0;
     ui_state.input_position = 0;
@@ -1147,7 +1157,7 @@ static void _ui_textInputReset(char *buf, size_t bufSize)
     buf[0] = '_';
 }
 
-static void _ui_textInputKeypad(char *buf, uint8_t max_len, kbd_msg_t msg,
+void _ui_textInputKeypad(char *buf, uint16_t max_len, kbd_msg_t msg,
                          bool callsign)
 {
     long long now = getTick();
@@ -1200,12 +1210,12 @@ static void _ui_textInputKeypad(char *buf, uint8_t max_len, kbd_msg_t msg,
     ui_state.last_keypress = now;
 }
 
-static void _ui_textInputConfirm(char *buf)
+void _ui_textInputConfirm(char *buf)
 {
     buf[ui_state.input_position + 1] = '\0';
 }
 
-static void _ui_textInputDel(char *buf)
+void _ui_textInputDel(char *buf)
 {
     // announce the char about to be backspaced.
     // Note this assumes editing callsign.
@@ -1314,6 +1324,9 @@ void ui_init()
     // This syntax is called compound literal
     // https://stackoverflow.com/questions/6891720/initialize-reset-struct-to-zero-null
     ui_state = (const struct ui_state_t){ 0 };
+
+    messages_init();
+    messages_registerSource(&m17_sms_src);
 }
 
 void ui_drawSplashScreen()
@@ -1408,6 +1421,13 @@ static enum vpGPSInfoFlags GetGPSDirectionOrSpeedChanged()
 
 void ui_updateFSM(bool *sync_rtx)
 {
+    // Message inbox housekeeping: must run on every pass, also when there are
+    // no UI events, since packets arrive from the radio at any time.
+    if((messages_task(last_state.channel.mode) > 0) && !standby
+       && ((state.ui_screen == MESSAGES_LIST)
+           || (state.ui_screen == MESSAGES_DETAIL)))
+        redraw_needed = true;
+
     // Check for events
     if(evQueue_wrPos == evQueue_rdPos) return;
 
@@ -1836,6 +1856,16 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                 }
                 break;
+            // Messages (SMS) screens
+            case MESSAGES_LIST:
+                _ui_fsmMessagesList(&ui_state, msg);
+                break;
+            case MESSAGES_DETAIL:
+                _ui_fsmMessagesDetail(&ui_state, msg);
+                break;
+            case MESSAGES_COMPOSE:
+                _ui_fsmMessagesCompose(&ui_state, msg);
+                break;
             // Top menu screen
             case MENU_TOP:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -1854,6 +1884,10 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
                         case M_CONTACTS:
                             state.ui_screen = MENU_CONTACTS;
+                            break;
+                        case M_MESSAGES:
+                            ui_state.messages_list_seq = 0;
+                            state.ui_screen = MESSAGES_LIST;
                             break;
 #ifdef CONFIG_GPS
                         case M_GPS:
@@ -2759,6 +2793,16 @@ bool ui_updateGUI()
         case MENU_CONTACTS:
             _ui_drawMenuContacts(&ui_state);
             break;
+        // Messages (SMS) screens
+        case MESSAGES_LIST:
+            _ui_drawMessagesList(&ui_state);
+            break;
+        case MESSAGES_DETAIL:
+            _ui_drawMessagesDetail(&ui_state);
+            break;
+        case MESSAGES_COMPOSE:
+            _ui_drawMessagesCompose(&ui_state);
+            break;
 #ifdef CONFIG_GPS
         // GPS menu screen
         case MENU_GPS:
@@ -2872,4 +2916,5 @@ bool ui_pushEvent(const uint8_t type, const uint32_t data)
 
 void ui_terminate()
 {
+    messages_terminate();
 }

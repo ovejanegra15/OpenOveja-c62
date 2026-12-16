@@ -306,6 +306,9 @@ static int transmit(struct messageCtx *ctx, const struct messageSrc **sources,
 {
     const struct messageSrc *src = findSource(sources, numSources, msg->mode);
 
+    if ((src == NULL) || (src->formatTx == NULL))
+        return -ENOTSUP;
+
     if (ctx->txSlot.desc.status != PKT_STATUS_IDLE)
         return -EBUSY;
 
@@ -342,7 +345,8 @@ void messages_terminate(void)
 
 int messages_registerSource(const struct messageSrc *src)
 {
-    if ((src == NULL) || (src->processRx == NULL) || (src->formatTx == NULL))
+    /* formatTx is optional: a source without it can only receive. */
+    if ((src == NULL) || (src->processRx == NULL))
         return -EINVAL;
 
     if (findSource(sources, numSources, src->mode) != NULL)
@@ -488,7 +492,9 @@ int messages_delete(size_t idx)
 
 bool messages_canCompose(uint8_t mode)
 {
-    return (findSource(sources, numSources, mode) != NULL) && (ctx != NULL);
+    const struct messageSrc *src = findSource(sources, numSources, mode);
+
+    return (src != NULL) && (src->formatTx != NULL) && (ctx != NULL);
 }
 
 const char *messages_broadcastAddr(uint8_t mode)

@@ -95,5 +95,12 @@ const stringsTable_t englishStrings =
     .CAN               = "CAN",
     .canRxCheck        = "CAN RX Check",
     .metaText          = "Meta Txt",
+    .messages          = "Messages",
+    .message           = "Message",
+    .newMessage        = "New message",
+    .noMessages        = "No messages",
+    .reply             = "Reply",
+    .send              = "Send",
+    .to                = "To",
 };
 #endif  // ENGLISHSTRINGS_H

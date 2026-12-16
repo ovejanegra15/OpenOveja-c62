@@ -8,6 +8,7 @@
 #include "core/crc.h"
 #include <algorithm>
 #include <cstring>
+#include "protocols/M17/m17.h"
 
 namespace M17
 {

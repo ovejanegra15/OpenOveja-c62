@@ -12,6 +12,7 @@
 #include "protocols/M17/Demodulator.hpp"
 #include "protocols/M17/Modulator.hpp"
 #include "protocols/M17/MetaText.hpp"
+#include "protocols/M17/PacketDeframer.hpp"
 #include "core/audio_path.h"
 #include "OpMode.hpp"
 
@@ -82,6 +83,12 @@ public:
         return dataValid;
     }
 
+    /**
+     * Accept a descriptor to receive one SMS/data packet addressed to this
+     * radio. The buffer must be laid out as a struct m17Packet, see m17.h.
+     */
+    virtual int addPacketRx(struct pktDesc *desc) override;
+
 private:
 
     /**
@@ -140,6 +147,22 @@ private:
     M17::FrameEncoder encoder;      ///< M17 frame encoder
     uint16_t gpsTimer;                 ///< GPS data transmission interval timer
     M17::MetaText metaText;            ///< M17 metatext accumulator
+
+    /*
+     * Packet (SMS) support
+     */
+    M17::PacketDeframer pktDeframer;   ///< Reassembles received packet frames
+    struct pktDesc *rxDesc;            ///< RX descriptor from the UI thread
+    struct pktDesc *boundDesc;         ///< Descriptor the deframer writes to
+    volatile bool   active;            ///< Mode enabled, accepts descriptors
+
+    /**
+     * Process a received packet frame, completing the RX descriptor when the
+     * whole packet has been reassembled.
+     * @param src: source callsign taken from the LSF.
+     * @param dst: destination callsign taken from the LSF.
+     */
+    void handlePacketFrame(const M17::Callsign& src, const M17::Callsign& dst);
 };
 
 #endif /* OPMODE_M17_H */

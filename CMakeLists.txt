@@ -127,6 +127,7 @@ target_sources(app
     openoveja-c62/src/core/datetime.c
     openoveja-c62/src/core/openrtx.c
     openoveja-c62/src/core/audio_codec.c
+    openoveja-c62/src/core/messages.c
     openoveja-c62/src/core/audio_stream.c
     openoveja-c62/src/core/audio_path.cpp
     openoveja-c62/src/core/data_conversion.c
@@ -142,6 +143,10 @@ target_sources(app
     openoveja-c62/src/protocols/M17/Golay.cpp
     openoveja-c62/src/protocols/M17/Callsign.cpp
     openoveja-c62/src/protocols/M17/Crypto.cpp
+    openoveja-c62/src/protocols/M17/SmsPacket.cpp
+    openoveja-c62/src/protocols/M17/PacketFramer.cpp
+    openoveja-c62/src/protocols/M17/PacketDeframer.cpp
+    openoveja-c62/src/protocols/M17/MessageSource.cpp
     openoveja-c62/src/protocols/M17/MetaText.cpp
     openoveja-c62/src/protocols/M17/Modulator.cpp
     openoveja-c62/src/protocols/M17/Demodulator.cpp
@@ -152,6 +157,7 @@ target_sources(app
     openoveja-c62/src/ui/default/ui.c
     openoveja-c62/src/ui/default/ui_main.c
     openoveja-c62/src/ui/default/ui_menu.c
+    openoveja-c62/src/ui/default/ui_messages.c
     openoveja-c62/src/ui/default/ui_strings.c
 
     subprojects/codec2/src/dump.c

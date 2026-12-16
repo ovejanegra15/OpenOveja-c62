@@ -11,6 +11,7 @@
 #include "protocols/M17/Datatypes.hpp"
 #include "rtx/OpMode_M17.hpp"
 #include "protocols/M17/Crypto.hpp"
+#include "protocols/M17/m17.h"
 #include "core/audio_codec.h"
 #include <errno.h>
 #include "core/gps.h"
@@ -44,7 +45,8 @@ using namespace M17;
 
 OpMode_M17::OpMode_M17() : startRx(false), startTx(false), locked(false),
                            dataValid(false), extendedCall(false),
-                           invertTxPhase(false), invertRxPhase(false)
+                           invertTxPhase(false), invertRxPhase(false),
+                           rxDesc(nullptr), boundDesc(nullptr), active(false)
 {
 
 }
@@ -65,10 +67,26 @@ void OpMode_M17::enable()
     extendedCall = false;
     startRx      = true;
     startTx      = false;
+
+    // Start accepting packet descriptors only once everything is ready
+    __atomic_store_n(&rxDesc, (struct pktDesc *) nullptr, __ATOMIC_RELEASE);
+    boundDesc = nullptr;
+    pktDeframer.flush();
+    __atomic_store_n(&active, true, __ATOMIC_RELEASE);
 }
 
 void OpMode_M17::disable()
 {
+    // Stop accepting descriptors and hand back the pending one, so the
+    // owner never waits for a packet that cannot arrive anymore.
+    __atomic_store_n(&active, false, __ATOMIC_RELEASE);
+    struct pktDesc *pending = __atomic_exchange_n(&rxDesc,
+                                                  (struct pktDesc *) nullptr,
+                                                  __ATOMIC_ACQ_REL);
+    boundDesc = nullptr;
+    if(pending != nullptr)
+        pending->status = PKT_STATUS_ERROR;
+
     startRx = false;
     startTx = false;
     platform_ledOff(GREEN);
@@ -79,6 +97,99 @@ void OpMode_M17::disable()
     radio_disableRtx();
     modulator.terminate();
     demodulator.terminate();
+}
+
+int OpMode_M17::addPacketRx(struct pktDesc *desc)
+{
+    if((desc == nullptr) || (desc->buffer == nullptr)
+       || (desc->size <= M17_PKT_HEADER))
+        return -EINVAL;
+
+    if(__atomic_load_n(&active, __ATOMIC_ACQUIRE) == false)
+        return -ENODEV;
+
+    desc->status = PKT_STATUS_SUBMITTED;
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+
+    // Only one RX descriptor is kept: if another one is still pending, hand
+    // it back instead of leaking it.
+    struct pktDesc *prev = __atomic_exchange_n(&rxDesc, desc, __ATOMIC_ACQ_REL);
+    if((prev != nullptr) && (prev != desc))
+        prev->status = PKT_STATUS_ERROR;
+
+    // The mode may have been disabled while the descriptor was being stored:
+    // take it back if disable() did not already do it.
+    if(__atomic_load_n(&active, __ATOMIC_ACQUIRE) == false)
+    {
+        struct pktDesc *expected = desc;
+        if(__atomic_compare_exchange_n(&rxDesc, &expected,
+                                       (struct pktDesc *) nullptr, false,
+                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        {
+            desc->status = PKT_STATUS_IDLE;
+            return -ENODEV;
+        }
+    }
+
+    return 0;
+}
+
+void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
+{
+    struct pktDesc *d = __atomic_load_n(&rxDesc, __ATOMIC_ACQUIRE);
+    if(d == nullptr)
+        return;     // Nobody is waiting for a packet: drop it
+
+    struct m17Packet *pkt = static_cast< struct m17Packet * >(d->buffer);
+
+    // Bind the deframer to the payload area of the descriptor's buffer
+    if(boundDesc != d)
+    {
+        size_t cap = d->size - M17_PKT_HEADER;
+        if(cap > M17_MAX_PACKET_DATA) cap = M17_MAX_PACKET_DATA;
+
+        if(pktDeframer.init(pkt->payload, cap) != 0)
+            return;
+
+        boundDesc = d;
+    }
+
+    switch(pktDeframer.pushFrame(decoder.getPacketFrame()))
+    {
+        case M17::DeframerResult::IN_PROGRESS:
+            break;
+
+        case M17::DeframerResult::COMPLETE:
+        {
+            memset(pkt->src, 0, sizeof(pkt->src));
+            memset(pkt->dst, 0, sizeof(pkt->dst));
+            strncpy(pkt->src, src, sizeof(pkt->src) - 1);
+            strncpy(pkt->dst, dst, sizeof(pkt->dst) - 1);
+            d->res    = static_cast< int >(pktDeframer.length());
+            boundDesc = nullptr;
+            pktDeframer.flush();
+
+            // Hand the descriptor back unless disable() already did
+            struct pktDesc *expected = d;
+            if(__atomic_compare_exchange_n(&rxDesc, &expected,
+                                           (struct pktDesc *) nullptr, false,
+                                           __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            {
+                __atomic_thread_fence(__ATOMIC_RELEASE);
+                d->status = PKT_STATUS_DONE;
+                M17_DBG("RX: packet received, %d bytes\n", d->res);
+            }
+            break;
+        }
+
+        default:
+            // Corrupted or out of sequence packet: drop it and wait for the
+            // next one, the descriptor stays available.
+            M17_DBG("RX: packet dropped\n");
+            pktDeframer.flush();
+            boundDesc = nullptr;
+            break;
+    }
 }
 
 void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
@@ -279,8 +390,10 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                               && (streamType.fields.encSubType
                                   == M17::Crypto::SUBTYPE_AES256);
                 bool decrypt   = isAes && M17::Crypto::available();
-                bool audioOk   = (streamType.fields.encType == ENCRYPTION_NONE)
-                              || decrypt;
+                bool streamMode = (streamType.fields.dataMode == DATAMODE_STREAM);
+                bool audioOk   = streamMode
+                              && ((streamType.fields.encType == ENCRYPTION_NONE)
+                                  || decrypt);
 
                 // Open audio path only if CAN and callsign match
                 uint8_t pthSts = audioPath_getStatus(rxAudioPath);
@@ -314,6 +427,17 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                         codec_pushFrame(sf.data(),     false);
                         codec_pushFrame(sf.data() + 8, false);
                     }
+                }
+
+                // SMS/data packets: a new LSF restarts the reassembly, packet
+                // frames are accumulated and handed to the message layer.
+                if(type == FrameType::LINK_SETUP)
+                    pktDeframer.flush();
+
+                if((type == FrameType::PACKET) && (streamMode == false)
+                   && (canMatch == true) && (callMatch == true))
+                {
+                    handlePacketFrame(src, dst);
                 }
             }
         }

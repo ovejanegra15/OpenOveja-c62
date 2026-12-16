@@ -275,9 +275,7 @@ void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
         if ((idx == count) && can_compose) {
             /* Virtual "New Message" item selected. On M17 the channel's
              * destination is the natural default recipient. */
-            const char *dest = (mode == OPMODE_M17) ?
-                                   last_state.channel.m17_dest :
-                                   NULL;
+            const char *dest = NULL;
             startCompose(ui_state, dest, false);
             return;
         }

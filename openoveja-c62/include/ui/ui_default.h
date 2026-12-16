@@ -55,6 +55,9 @@ enum uiScreen
     SETTINGS_FM,
     SETTINGS_ACCESSIBILITY,
     SETTINGS_RESET2DEFAULTS,
+    MESSAGES_LIST,
+    MESSAGES_DETAIL,
+    MESSAGES_COMPOSE,
     LOW_BAT
 };
 
@@ -71,6 +74,7 @@ enum menuItems
     M_BANK = 0,
     M_CHANNEL,
     M_CONTACTS,
+    M_MESSAGES,
 #ifdef CONFIG_GPS
     M_GPS,
 #endif
@@ -224,7 +228,7 @@ typedef struct ui_state_t
     bool input_locked;
     // Variables used for VFO input
     uint8_t input_number;
-    uint8_t input_position;
+    uint16_t input_position;
     uint8_t input_set;
     long long last_keypress;
     freq_t new_rx_frequency;
@@ -243,6 +247,17 @@ typedef struct ui_state_t
 #endif
     char new_callsign[10];
     freq_t new_offset;
+    // Messages (SMS) screens
+    uint32_t messages_list_seq;     // Sequence of the highlighted list entry
+    uint32_t messages_detail_seq;   // Sequence of the message being read
+    int16_t  detail_scroll;         // Scroll position of the detail view
+    int16_t  detail_scroll_max;     // Last valid scroll position
+    char    *compose_body;          // Heap buffer of the message being written
+    char     compose_recipient[10];
+    uint8_t  compose_focus;         // Highlighted row of the compose form
+    bool     compose_editing;       // Editing the recipient field
+    bool     compose_body_editing;  // Editing the body field
+    bool     compose_is_reply;      // Compose started from a received message
     // Which state to return to when we exit menu
     uint8_t last_main_state;
 #if defined(CONFIG_UI_NO_KEYBOARD)

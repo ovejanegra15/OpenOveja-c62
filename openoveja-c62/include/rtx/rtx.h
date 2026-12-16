@@ -9,6 +9,7 @@
 
 #include "core/datatypes.h"
 #include <stdint.h>
+#include <stddef.h>
 #include "core/cps.h"
 #include <pthread.h>
 
@@ -133,6 +134,56 @@ rssi_t rtx_getRssi();
  * @return true if RX squelch is open.
  */
 bool rtx_rxSquelchOpen();
+
+/**
+ * Status of a packet descriptor, see struct pktDesc.
+ */
+enum pktStatus
+{
+    PKT_STATUS_IDLE = 0,    /**< Not owned by the rtx stage                    */
+    PKT_STATUS_SUBMITTED,   /**< Owned by the rtx stage, do not touch          */
+    PKT_STATUS_DONE,        /**< Completed successfully, owned by the caller   */
+    PKT_STATUS_ERROR        /**< Handed back without completing, caller's own  */
+};
+
+/**
+ * Descriptor of a packet to be received or transmitted by the operating mode,
+ * submitted with rtx_addPacketRx() or rtx_addPacketTx().
+ *
+ * While status is PKT_STATUS_SUBMITTED the descriptor and its buffer belong to
+ * the rtx stage and must not be accessed. The stage hands the descriptor back
+ * by setting status to PKT_STATUS_DONE or PKT_STATUS_ERROR; this is also done
+ * for every pending descriptor when the operating mode is left.
+ */
+struct pktDesc
+{
+    void                   *buffer;  /**< Packet buffer, layout set by the mode */
+    size_t                  size;    /**< RX: buffer size. TX: bytes to send    */
+    int                     res;     /**< RX: number of payload bytes received  */
+    volatile enum pktStatus status;  /**< Ownership and completion status       */
+};
+
+/**
+ * Submit a descriptor to receive one packet. On success the descriptor is
+ * marked PKT_STATUS_SUBMITTED and is completed when a packet addressed to this
+ * radio has been received. This function can be called from any thread.
+ *
+ * @param desc: descriptor, with buffer and size set.
+ * @return zero on success, a negative error code if the current operating
+ * mode cannot receive packets; the descriptor is then left untouched.
+ */
+int rtx_addPacketRx(struct pktDesc *desc);
+
+/**
+ * Submit a descriptor to transmit one packet. On success the descriptor is
+ * marked PKT_STATUS_SUBMITTED and is completed once the transmission ended.
+ * This function can be called from any thread.
+ *
+ * @param desc: descriptor, with buffer and size set.
+ * @return zero on success, a negative error code if the current operating
+ * mode cannot transmit packets; the descriptor is then left untouched.
+ */
+int rtx_addPacketTx(struct pktDesc *desc);
 
 #ifdef __cplusplus
 }
