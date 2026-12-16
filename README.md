@@ -70,27 +70,11 @@ uf2conf.py and related files are released by Microsoft Corporation under MIT lic
 
 OpenOveja-c62 is being made by:
 
-- Niccolò Izzo IU2KIN <n@izzo.sh>
-- Silvano Seva IU2KWO <silseva@fastwebnet.it>
-- Federico Amedeo Izzo IU2NUO <federico@izzo.pro>
-- Frederik Saraci IU2NRO <frederik.saraci@gmail.com>
+- Jose Pérez Ruiz <ovejanegra15@gmail.com>
 
 Our wholehearted thanks go to the following contributors from the community:
 
 - Joseph Stephen VK7JS, who implemented voice prompts
-
-All this is possible by the huge reverse engineering effort of Travis Goodspeed and all the contributors of the [md380tools](https://github.com/travisgoodspeed/md380tools).
-
-A huge thanks goes to Roger Clark, and his [OpenGD77](https://github.com/rogerclarkmelbourne/OpenGD77) (repo no longer available) which not only inspired this project, but as a precursor, provided a working code example for the GD77 radio family.
-
-A warm thank you goes to Wojciech Kaczmarski SP5WWP and the [M17](https://m17project.org) community for bringing their libre protocol into our obscure undocumented hardware.
-
-Also, a thank you for donating hardware to this project goes to:
-* M17 Project
-* laurivosandi
-* smeegle5000
-
-And thanks to everyone who donated via [LiberaPay](https://liberapay.com/OpenOveja-c62/donate).
 
 ## Translation
 
