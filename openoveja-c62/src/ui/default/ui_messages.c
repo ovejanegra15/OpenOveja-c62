@@ -63,6 +63,8 @@ static int _ui_getMessagesEntryName(char *buf, uint8_t max_len, uint8_t index)
         const char *marker = " ";
         if (msg->status == MSG_STATUS_FAILED)
             marker = "!";
+        else if (msg->direction == MSG_DIR_TX)
+            marker = (msg->status == MSG_STATUS_SENT) ? ">" : "~";
         else if (msg->unread)
             marker = "*";
 
@@ -255,7 +257,37 @@ void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
     // across ticks.
     size_t idx = _ui_messagesListSelection(ui_state);
 
-    if ((msg.keys & KEY_UP) || (msg.keys & KNOB_LEFT)) {
+    // Deleting needs the same key twice: any other key cancels it.
+    uint8_t pending = ui_state->messages_delete_pending;
+    if (!(msg.keys & (KEY_HASH | KEY_STAR)))
+        ui_state->messages_delete_pending = 0;
+
+    if (msg.keys & KEY_HASH) {
+        // Delete the highlighted message (not the "New message" row)
+        if (idx < count) {
+            if (pending == 1) {
+                messages_delete(idx);
+                ui_state->messages_delete_pending = 0;
+                ui_state->messages_list_seq = 0;
+                return;
+            }
+            ui_state->messages_delete_pending = 1;
+        }
+        return;
+    } else if (msg.keys & KEY_STAR) {
+        // Delete every message
+        if (count > 0) {
+            if (pending == 2) {
+                while (messages_count() > 0)
+                    messages_delete(0);
+                ui_state->messages_delete_pending = 0;
+                ui_state->messages_list_seq = 0;
+                return;
+            }
+            ui_state->messages_delete_pending = 2;
+        }
+        return;
+    } else if ((msg.keys & KEY_UP) || (msg.keys & KNOB_LEFT)) {
         if (idx > 0)
             idx--;
         else if (total > 0)
@@ -311,6 +343,23 @@ void _ui_fsmMessagesDetail(ui_state_t *ui_state, kbd_msg_t msg)
 
     /* Scroll one rendered body line per step. */
     const int16_t scrollStep = (int16_t)gfx_getFontHeight(layout.message_font);
+
+    // Deleting needs the # key twice: any other key cancels it.
+    uint8_t pending = ui_state->messages_delete_pending;
+    if (!(msg.keys & KEY_HASH))
+        ui_state->messages_delete_pending = 0;
+
+    if (msg.keys & KEY_HASH) {
+        if (pending == 1) {
+            messages_delete(idx);
+            ui_state->messages_delete_pending = 0;
+            ui_state->messages_list_seq = 0;
+            state.ui_screen = MESSAGES_LIST;
+        } else {
+            ui_state->messages_delete_pending = 1;
+        }
+        return;
+    }
 
     if ((msg.keys & KEY_UP) || (msg.keys & KNOB_LEFT)) {
         if (ui_state->detail_scroll > 0) {
@@ -538,6 +587,19 @@ void _ui_drawMessagesList(ui_state_t *ui_state)
      * the highlight and the next key press on different rows. */
     size_t selected = _ui_messagesListSelection(ui_state);
     _ui_drawMenuList((uint8_t)selected, _ui_getMessagesEntryName);
+
+    // Delete hint / confirmation prompt on the bottom line
+    if (count > 0) {
+        const char *hint = currentLanguage->deleteHint;
+        if (ui_state->messages_delete_pending == 1)
+            hint = currentLanguage->deleteOne;
+        else if (ui_state->messages_delete_pending == 2)
+            hint = currentLanguage->deleteAll;
+
+        point_t pos = { 0, CONFIG_SCREEN_HEIGHT - 2 };
+        gfx_print(pos, FONT_SIZE_5PT, TEXT_ALIGN_CENTER, color_white, "%s",
+                  hint);
+    }
 }
 
 void _ui_drawMessagesDetail(ui_state_t *ui_state)
@@ -615,6 +677,12 @@ void _ui_drawMessagesDetail(ui_state_t *ui_state)
               (unsigned)messages_count());
     gfx_print(bot_pos, layout.top_font, TEXT_ALIGN_CENTER, color_black,
               counter);
+
+    // "#" deletes the message; shows the confirmation prompt when pending
+    gfx_print(bot_pos, layout.top_font, TEXT_ALIGN_RIGHT, color_black, "%s",
+              (ui_state->messages_delete_pending == 1)
+                  ? currentLanguage->deleteOne
+                  : "# X");
 }
 
 void _ui_drawMessagesCompose(ui_state_t *ui_state)

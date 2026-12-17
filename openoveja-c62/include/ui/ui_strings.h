@@ -108,6 +108,9 @@ typedef struct
     const char* send;
     const char* to;
     const char* smsArrived;
+    const char* deleteHint;
+    const char* deleteOne;
+    const char* deleteAll;
 }
 stringsTable_t;
 

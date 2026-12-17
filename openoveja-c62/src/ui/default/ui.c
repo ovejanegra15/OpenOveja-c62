@@ -319,6 +319,8 @@ static bool redraw_needed = true;
 static bool standby = false;
 // End of the "SMS received" notice, in ms ticks. Zero when it is not shown.
 static long long sms_notify_until = 0;
+// Start of the flashlight blinking for a new SMS, in ms ticks. Zero when idle.
+static long long sms_flash_start = 0;
 static long long last_event_tick = 0;
 
 // UI event queue
@@ -1428,10 +1430,26 @@ void ui_updateFSM(bool *sync_rtx)
     size_t arrived = messages_task(last_state.channel.mode);
     long long tickNow = getTick();
 
+    // Flashlight: three short blinks after a new SMS
+    if(sms_flash_start != 0)
+    {
+        long long dt = tickNow - sms_flash_start;
+        if(dt >= 1200)
+        {
+            platform_ledOff(WHITE);
+            sms_flash_start = 0;
+        }
+        else if(((dt / 200) % 2) == 0)
+            platform_ledOn(WHITE);
+        else
+            platform_ledOff(WHITE);
+    }
+
     if(arrived > 0)
     {
-        // New SMS: wake the display, show the notice and beep. The notice
-        // is drawn on top of whatever screen is being shown.
+        // New SMS: wake the display, show the notice, beep and blink the
+        // flashlight. The notice is drawn on top of whatever screen is shown.
+        sms_flash_start = tickNow;
         sms_notify_until = tickNow + 5000;
         _ui_exitStandby(tickNow);
         redraw_needed = true;

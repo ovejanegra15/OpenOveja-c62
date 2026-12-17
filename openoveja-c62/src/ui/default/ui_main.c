@@ -14,6 +14,7 @@
 #include "ui/ui_strings.h"
 #include "core/utils.h"
 #include "ui/utils.h"
+#include "core/messages.h"
 #ifdef CONFIG_TETRA
 #include "protocols/TETRA/TetraStatus.h"
 
@@ -299,6 +300,22 @@ void _ui_drawMainTop(ui_state_t * ui_state)
     if (ui_state->input_locked == true)
       gfx_drawSymbol(layout.top_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
                      color_white, SYMBOL_LOCK);
+
+    // Mailbox: an envelope while there are unread messages
+    if (messages_countUnread() > 0)
+    {
+        uint16_t envW = 14;
+        uint16_t envH = layout.top_h - (layout.status_v_pad * 2);
+        point_t  env  = {layout.horizontal_pad
+                         + (ui_state->input_locked ? layout.top_symbol_size + 4 : 0),
+                         layout.status_v_pad};
+        point_t  mid  = {env.x + envW / 2, env.y + envH / 2 + 1};
+        point_t  tr   = {env.x + envW - 1, env.y};
+
+        gfx_drawRect(env, envW, envH, color_white, false);
+        gfx_drawLine(env, mid, color_white);   // flap, left half
+        gfx_drawLine(tr, mid, color_white);    // flap, right half
+    }
 }
 
 void _ui_drawBankChannel()
