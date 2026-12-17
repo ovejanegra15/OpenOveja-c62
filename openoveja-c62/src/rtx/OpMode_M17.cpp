@@ -12,6 +12,7 @@
 #include "rtx/OpMode_M17.hpp"
 #include "protocols/M17/Crypto.hpp"
 #include "protocols/M17/m17.h"
+#include "protocols/M17/PacketFramer.hpp"
 #include "core/audio_codec.h"
 #include <errno.h>
 #include "core/gps.h"
@@ -36,6 +37,15 @@ extern mod17Calib_t mod17CalData;
 // Set when a TX attempt failed: do not retry until the PTT is released
 static bool txFailed = false;
 
+// Memory barrier used for the handover of packet descriptors between the UI and
+// the rtx thread. Only plain loads/stores plus this barrier are used: no
+// exclusive (LDREX/STREX) read-modify-write operations, which can spin forever
+// on memory that does not implement the exclusive monitor.
+static inline void barrier()
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
 // AES-256 state of the transmission in progress
 static bool    txEncrypted = false;
 static uint8_t txIv[M17::Crypto::IV_SIZE];
@@ -46,7 +56,8 @@ using namespace M17;
 OpMode_M17::OpMode_M17() : startRx(false), startTx(false), locked(false),
                            dataValid(false), extendedCall(false),
                            invertTxPhase(false), invertRxPhase(false),
-                           rxDesc(nullptr), boundDesc(nullptr), active(false)
+                           rxDesc(nullptr), boundDesc(nullptr), active(false),
+                           txDesc(nullptr), txPacket(false)
 {
 
 }
@@ -69,23 +80,32 @@ void OpMode_M17::enable()
     startTx      = false;
 
     // Start accepting packet descriptors only once everything is ready
-    __atomic_store_n(&rxDesc, (struct pktDesc *) nullptr, __ATOMIC_RELEASE);
+    rxDesc    = nullptr;
+    txDesc    = nullptr;
+    txPacket  = false;
     boundDesc = nullptr;
     pktDeframer.flush();
-    __atomic_store_n(&active, true, __ATOMIC_RELEASE);
+    barrier();
+    active    = true;
 }
 
 void OpMode_M17::disable()
 {
     // Stop accepting descriptors and hand back the pending one, so the
     // owner never waits for a packet that cannot arrive anymore.
-    __atomic_store_n(&active, false, __ATOMIC_RELEASE);
-    struct pktDesc *pending = __atomic_exchange_n(&rxDesc,
-                                                  (struct pktDesc *) nullptr,
-                                                  __ATOMIC_ACQ_REL);
+    active = false;
+    barrier();
+    struct pktDesc *pendingRx = rxDesc;
+    struct pktDesc *pendingTx = txDesc;
+    rxDesc    = nullptr;
+    txDesc    = nullptr;
+    txPacket  = false;
     boundDesc = nullptr;
-    if(pending != nullptr)
-        pending->status = PKT_STATUS_ERROR;
+    barrier();
+    if(pendingRx != nullptr)
+        pendingRx->status = PKT_STATUS_ERROR;
+    if(pendingTx != nullptr)
+        pendingTx->status = PKT_STATUS_ERROR;
 
     startRx = false;
     startTx = false;
@@ -99,33 +119,117 @@ void OpMode_M17::disable()
     demodulator.terminate();
 }
 
+void OpMode_M17::txPacketState(rtxStatus_t *const status)
+{
+    struct pktDesc *d = txDesc;
+    txPacket          = false;
+    status->opStatus  = OFF;
+    startRx           = true;
+
+    if(d == nullptr)
+        return;     // handed back in the meantime (mode switch)
+
+    struct m17Packet *pkt = static_cast< struct m17Packet * >(d->buffer);
+    bool ok = false;
+
+    if((d->size > M17_PKT_HEADER)
+       && ((d->size - M17_PKT_HEADER) <= (M17_MAX_PACKET_DATA - 2)))
+    {
+        size_t len = d->size - M17_PKT_HEADER;
+
+        // Addressing: the source is always this radio, the destination comes
+        // from the message (bounded copy, the field is not guaranteed to be
+        // NUL terminated).
+        char dstCall[sizeof(pkt->dst) + 1];
+        memcpy(dstCall, pkt->dst, sizeof(pkt->dst));
+        dstCall[sizeof(pkt->dst)] = '\0';
+
+        LinkSetupFrame lsf;
+        lsf.clear();
+        lsf.setSource(Callsign(status->source_address));
+        lsf.setDestination(Callsign(dstCall));
+
+        streamType_t type;
+        type.value           = 0;
+        type.fields.dataMode = DATAMODE_PACKET;
+        type.fields.dataType = DATATYPE_DATA;
+        type.fields.CAN      = status->can;
+        lsf.setType(type);
+
+        M17_DBG("TX: sending packet to %s, %u payload bytes\n", dstCall,
+                (unsigned) len);
+
+        frame_t frame;
+        encoder.reset();
+        encoder.encodeLsf(lsf, frame);
+
+        radio_enableTx();
+        modulator.invertPhase(invertTxPhase);
+        modulator.start();
+        modulator.sendPreamble();
+        modulator.sendFrame(frame);
+
+        PacketFramer framer;
+        if(framer.init(pkt->payload, len))
+        {
+            PacketFrame pf;
+            bool        last;
+            do
+            {
+                last = framer.nextFrame(pf);
+                encoder.encodePacketFrame(pf, frame);
+                modulator.sendFrame(frame);
+            }
+            while(last == false);
+
+            ok = true;
+        }
+
+        encoder.encodeEotFrame(frame);
+        modulator.sendFrame(frame);
+        modulator.stop();
+        M17_DBG("TX: packet done (%d)\n", (int) ok);
+    }
+
+    // Hand the descriptor back, releasing the slot first
+    if(txDesc == d)
+    {
+        txDesc = nullptr;
+        barrier();
+        d->res    = ok ? static_cast< int >(d->size) : 0;
+        d->status = ok ? PKT_STATUS_DONE : PKT_STATUS_ERROR;
+    }
+}
+
 int OpMode_M17::addPacketRx(struct pktDesc *desc)
 {
     if((desc == nullptr) || (desc->buffer == nullptr)
        || (desc->size <= M17_PKT_HEADER))
         return -EINVAL;
 
-    if(__atomic_load_n(&active, __ATOMIC_ACQUIRE) == false)
+    if(active == false)
         return -ENODEV;
 
-    desc->status = PKT_STATUS_SUBMITTED;
-    __atomic_thread_fence(__ATOMIC_RELEASE);
+    struct pktDesc *prev = rxDesc;
 
-    // Only one RX descriptor is kept: if another one is still pending, hand
+    desc->status = PKT_STATUS_SUBMITTED;
+    barrier();
+    rxDesc = desc;
+    barrier();
+
+    // Only one RX descriptor is kept: if another one was still pending, hand
     // it back instead of leaking it.
-    struct pktDesc *prev = __atomic_exchange_n(&rxDesc, desc, __ATOMIC_ACQ_REL);
     if((prev != nullptr) && (prev != desc))
         prev->status = PKT_STATUS_ERROR;
 
     // The mode may have been disabled while the descriptor was being stored:
     // take it back if disable() did not already do it.
-    if(__atomic_load_n(&active, __ATOMIC_ACQUIRE) == false)
+    if(active == false)
     {
-        struct pktDesc *expected = desc;
-        if(__atomic_compare_exchange_n(&rxDesc, &expected,
-                                       (struct pktDesc *) nullptr, false,
-                                       __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        if(rxDesc == desc)
         {
+            rxDesc = nullptr;
+            barrier();
             desc->status = PKT_STATUS_IDLE;
             return -ENODEV;
         }
@@ -134,9 +238,43 @@ int OpMode_M17::addPacketRx(struct pktDesc *desc)
     return 0;
 }
 
+int OpMode_M17::addPacketTx(struct pktDesc *desc)
+{
+    if((desc == nullptr) || (desc->buffer == nullptr)
+       || (desc->size <= M17_PKT_HEADER)
+       || ((desc->size - M17_PKT_HEADER) > (M17_MAX_PACKET_DATA - 2)))
+        return -EINVAL;
+
+    if(active == false)
+        return -ENODEV;
+
+    // One packet at a time
+    if(txDesc != nullptr)
+        return -EBUSY;
+
+    desc->status = PKT_STATUS_SUBMITTED;
+    barrier();
+    txDesc = desc;
+    barrier();
+
+    if(active == false)
+    {
+        if(txDesc == desc)
+        {
+            txDesc = nullptr;
+            barrier();
+            desc->status = PKT_STATUS_IDLE;
+            return -ENODEV;
+        }
+    }
+
+    M17_DBG("TX: packet queued, %u bytes\n", (unsigned) desc->size);
+    return 0;
+}
+
 void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
 {
-    struct pktDesc *d = __atomic_load_n(&rxDesc, __ATOMIC_ACQUIRE);
+    struct pktDesc *d = rxDesc;
     if(d == nullptr)
         return;     // Nobody is waiting for a packet: drop it
 
@@ -169,13 +307,12 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
             boundDesc = nullptr;
             pktDeframer.flush();
 
-            // Hand the descriptor back unless disable() already did
-            struct pktDesc *expected = d;
-            if(__atomic_compare_exchange_n(&rxDesc, &expected,
-                                           (struct pktDesc *) nullptr, false,
-                                           __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            // Release the slot first, then hand the descriptor back: the UI
+            // thread only resubmits after seeing the DONE status.
+            if(rxDesc == d)
             {
-                __atomic_thread_fence(__ATOMIC_RELEASE);
+                rxDesc = nullptr;
+                barrier();
                 d->status = PKT_STATUS_DONE;
                 M17_DBG("RX: packet received, %d bytes\n", d->res);
             }
@@ -232,7 +369,10 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             break;
 
         case TX:
-            txState(status);
+            if(txPacket)
+                txPacketState(status);
+            else
+                txState(status);
             break;
 
         default:
@@ -281,9 +421,30 @@ void OpMode_M17::offState(rtxStatus_t *const status)
     if(platform_getPttStatus() && (status->txDisable == 0) && (txFailed == false))
     {
         M17_DBG("PTT pressed, entering TX\n");
-        startTx = true;
+        startTx  = true;
+        txPacket = false;
         status->opStatus = TX;
         return;
+    }
+
+    // Pending SMS: voice has priority, so it is checked after the PTT
+    if(txDesc != nullptr)
+    {
+        if(status->txDisable != 0)
+        {
+            // Transmission not allowed: give the packet back as failed
+            struct pktDesc *d = txDesc;
+            txDesc = nullptr;
+            barrier();
+            d->status = PKT_STATUS_ERROR;
+        }
+        else
+        {
+            M17_DBG("entering TX for a packet\n");
+            txPacket = true;
+            status->opStatus = TX;
+            return;
+        }
     }
 
     // Sleep for 30ms if there is nothing else to do in order to prevent the
@@ -447,8 +608,16 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
 
     if(platform_getPttStatus())
     {
+        M17_DBG("RX: PTT detected\n");
         demodulator.stopBasebandSampling();
+        M17_DBG("RX: baseband stopped\n");
         locked = false;
+        status->opStatus = OFF;
+    }
+    else if((txDesc != nullptr) && (locked == false))
+    {
+        // A packet is waiting and the channel is free: leave RX to send it
+        demodulator.stopBasebandSampling();
         status->opStatus = OFF;
     }
 

@@ -62,7 +62,6 @@ static int processRx(const struct pktDesc *pkt)
     return (seq < 0) ? seq : 0;
 }
 
-#ifdef M17_SMS_TX
 static int formatTx(const struct message *msg, struct pktDesc *pkt)
 {
     if ((pkt->buffer == nullptr) || (pkt->size <= M17_PKT_HEADER))
@@ -86,16 +85,11 @@ static int formatTx(const struct message *msg, struct pktDesc *pkt)
 
     return 0;
 }
-#endif /* M17_SMS_TX */
 
 #pragma GCC diagnostic ignored "-Wpedantic"
 const struct messageSrc m17_sms_src = {
     .processRx = processRx,
-#ifdef M17_SMS_TX
     .formatTx = formatTx,
-#else
-    .formatTx = nullptr,    /* receive only until SMS transmission is enabled */
-#endif
     .broadcastAddr = M17_BROADCAST_CALLSIGN,
     .name = "M17 SMS",
     .mode = OPMODE_M17,
