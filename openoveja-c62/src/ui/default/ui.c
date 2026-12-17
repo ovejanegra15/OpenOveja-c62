@@ -317,6 +317,8 @@ static bool layout_ready = false;
 static bool redraw_needed = true;
 
 static bool standby = false;
+// End of the "SMS received" notice, in ms ticks. Zero when it is not shown.
+static long long sms_notify_until = 0;
 static long long last_event_tick = 0;
 
 // UI event queue
@@ -1423,13 +1425,33 @@ void ui_updateFSM(bool *sync_rtx)
 {
     // Message inbox housekeeping: must run on every pass, also when there are
     // no UI events, since packets arrive from the radio at any time.
-    if((messages_task(last_state.channel.mode) > 0) && !standby
-       && ((state.ui_screen == MESSAGES_LIST)
-           || (state.ui_screen == MESSAGES_DETAIL)))
+    size_t arrived = messages_task(last_state.channel.mode);
+    long long tickNow = getTick();
+
+    if(arrived > 0)
+    {
+        // New SMS: wake the display, show the notice and beep. The notice
+        // is drawn on top of whatever screen is being shown.
+        sms_notify_until = tickNow + 5000;
+        _ui_exitStandby(tickNow);
         redraw_needed = true;
+        vp_beep(BEEP_FUNCTION_LATCH_ON, LONG_BEEP);
+    }
+    else if((sms_notify_until != 0) && (tickNow >= sms_notify_until))
+    {
+        sms_notify_until = 0;
+        redraw_needed = true;
+    }
 
     // Check for events
     if(evQueue_wrPos == evQueue_rdPos) return;
+
+    // Any key press dismisses the notice (the key is still processed)
+    if(sms_notify_until != 0)
+    {
+        sms_notify_until = 0;
+        redraw_needed = true;
+    }
 
     // Pop an event from the queue
     uint8_t newTail = (evQueue_rdPos + 1) % MAX_NUM_EVENTS;
@@ -2890,6 +2912,27 @@ bool ui_updateGUI()
     {
         _ui_drawDarkOverlay();
         _ui_drawMacroMenu(&ui_state);
+    }
+
+    // "SMS received" notice, on top of any screen
+    if(sms_notify_until != 0)
+    {
+        color_t black  = {0, 0, 0, 255};
+        uint16_t boxW  = CONFIG_SCREEN_WIDTH - 12;
+        uint16_t boxH  = 48;
+        point_t  box   = {6, (CONFIG_SCREEN_HEIGHT - boxH) / 2};
+        point_t  line1 = {0, box.y + 8};
+        point_t  line2 = {0, box.y + 30};
+
+        gfx_drawRect(box, boxW, boxH, black, true);
+        gfx_drawRect(box, boxW, boxH, color_white, false);
+        gfx_print(line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
+                  "%s", currentLanguage->smsArrived);
+
+        const struct message *last = messages_get(0);
+        if((last != NULL) && (last->direction == MSG_DIR_RX))
+            gfx_print(line2, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
+                      "%s", last->sender);
     }
 
     redraw_needed = false;

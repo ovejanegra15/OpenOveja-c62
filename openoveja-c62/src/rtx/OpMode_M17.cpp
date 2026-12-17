@@ -593,7 +593,14 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // SMS/data packets: a new LSF restarts the reassembly, packet
                 // frames are accumulated and handed to the message layer.
                 if(type == FrameType::LINK_SETUP)
+                {
+                    M17_DBG("RX LSF: %s -> %s, %s, can=%d (canOk=%d callOk=%d)\n",
+                            (const char *) src, (const char *) dst,
+                            streamMode ? "stream" : "packet",
+                            (int) streamType.fields.CAN, (int) canMatch,
+                            (int) callMatch);
                     pktDeframer.flush();
+                }
 
                 if((type == FrameType::PACKET) && (streamMode == false)
                    && (canMatch == true) && (callMatch == true))
@@ -617,6 +624,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
     else if((txDesc != nullptr) && (locked == false))
     {
         // A packet is waiting and the channel is free: leave RX to send it
+        M17_DBG("RX: channel free, leaving RX to send a packet\n");
         demodulator.stopBasebandSampling();
         status->opStatus = OFF;
     }

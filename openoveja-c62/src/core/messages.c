@@ -5,11 +5,19 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include "core/messages.h"
 #include "core/utils.h"
 #include "rtx/rtx.h"
+
+#ifdef __ZEPHYR__
+#include <zephyr/sys/printk.h>
+#define MSG_DBG(...) printk("[msg] " __VA_ARGS__)
+#else
+#define MSG_DBG(...) do { } while (0)
+#endif
 
 /* Maximum number of entries held in the inbox. */
 #ifndef CONFIG_MESSAGES_MAX_ENTRIES
@@ -188,21 +196,48 @@ static size_t poolAlloc(struct messageCtx *ctx, size_t len)
 
 /**
  * \internal
- * Allocate and reset the storage. Returns NULL if the heap is exhausted; the
- * next task run tries again.
+ * The inbox lives in a static block instead of the heap: it is around 6 KB,
+ * and the heap is also what the audio codec needs when the PTT is pressed.
+ * On the C62 the block is placed in PSRAM, like the other large buffers.
+ */
+#ifdef __ZEPHYR__
+#define MESSAGES_STORAGE_SECTION __attribute__((section(".psram_section")))
+#else
+#define MESSAGES_STORAGE_SECTION
+#endif
+
+static struct messageCtx storageBlock MESSAGES_STORAGE_SECTION;
+static bool storageInUse;
+
+/**
+ * \internal
+ * Take the storage block and reset it. Returns NULL if it is already in use.
  *
- * @return the freshly allocated storage, or NULL on allocation failure.
+ * @return the zeroed storage, or NULL if not available.
  */
 static struct messageCtx *allocate(void)
 {
-    struct messageCtx *storage = malloc(sizeof(*storage));
-    if (storage == NULL)
+    if (storageInUse)
         return NULL;
+
+    struct messageCtx *storage = &storageBlock;
+    storageInUse = true;
+    MSG_DBG("inbox storage ready (%u bytes, static)\n", (unsigned) sizeof(*storage));
 
     // Zeroes every counter and sets each descriptor to PKT_STATUS_IDLE,
     // which is zero.
     memset(storage, 0, sizeof(*storage));
     return storage;
+}
+
+/**
+ * \internal
+ * Give the storage block back.
+ */
+static void release(struct messageCtx *storage)
+{
+    if (storage == &storageBlock)
+        storageInUse = false;
 }
 
 /**
@@ -330,7 +365,7 @@ void messages_init(void)
     memset(sources, 0, sizeof(sources));
     numSources = 0;
     nextSequence = 1;
-    free(ctx);
+    release(ctx);
     ctx = NULL;
 }
 
@@ -339,7 +374,7 @@ void messages_terminate(void)
     if ((ctx != NULL) && slotsBusy(ctx))
         return;
 
-    free(ctx);
+    release(ctx);
     ctx = NULL;
 }
 
@@ -527,6 +562,7 @@ int messages_send(const struct message *msg)
     /* The entry just stored is the newest one. */
     struct message *stored = entryAt(ctx, ctx->numEntries - 1);
     int ret = transmit(ctx, sources, numSources, stored);
+    MSG_DBG("send: transmit() = %d\n", ret);
     if (ret != 0)
         stored->status = MSG_STATUS_FAILED;
 

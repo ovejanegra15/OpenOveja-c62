@@ -185,6 +185,24 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     return 0;
 }
 
+/*
+ * Rough measure of the heap left: the largest of a few block sizes that can
+ * still be allocated. Used only for the diagnostic traces.
+ */
+static unsigned heapProbe(void)
+{
+    static const unsigned sizes[] = { 131072, 98304, 65536, 49152, 32768,
+                                      24576, 16384, 8192, 4096 };
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        void *p = malloc(sizes[i]);
+        if (p != NULL) {
+            free(p);
+            return sizes[i];
+        }
+    }
+    return 0;
+}
+
 static void codecThreadExit(void)
 {
     // Clear the flag under the mutex and wake up any thread blocked in
@@ -434,6 +452,7 @@ static bool startThread(const pathId path, void *(*func)(void *))
     pthread_attr_setschedparam(&codecAttr, &param);
 #elif defined(__ZEPHYR__)
     // Allocate and set the stack for CODEC2 thread
+    CODEC_DBG("start: heap can still give at least %u bytes\n", heapProbe());
     codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
     CODEC_DBG("start: stack malloc = %p\n", codec_thread_stack);
     if (codec_thread_stack == NULL) {

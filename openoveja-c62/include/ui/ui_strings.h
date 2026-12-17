@@ -107,6 +107,7 @@ typedef struct
     const char* reply;
     const char* send;
     const char* to;
+    const char* smsArrived;
 }
 stringsTable_t;
 

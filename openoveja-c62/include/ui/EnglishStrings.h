@@ -102,5 +102,6 @@ const stringsTable_t englishStrings =
     .reply             = "Reply",
     .send              = "Send",
     .to                = "To",
+    .smsArrived        = "SMS received!",
 };
 #endif  // ENGLISHSTRINGS_H

@@ -102,5 +102,6 @@ const stringsTable_t spanishStrings =
     .reply             = "Responder",
     .send              = "Enviar",
     .to                = "Para",
+    .smsArrived        = "Ha llegado un SMS!",
 };
 #endif  // SPANISHSTRINGS_H
