@@ -609,6 +609,37 @@ void vp_beep(uint16_t freq, uint16_t duration)
     enableSpkOutput();
 }
 
+void vp_notifySeries(const uint16_t *beepSeries)
+{
+    // Unlike vp_beepSeries() this does not look at the voice prompt level: it
+    // is meant for events the user must not miss, like an incoming SMS.
+    if (beepSeries == NULL)
+        return;
+
+    // Drop a beep in progress instead of skipping the notification.
+    if (currentBeepDuration != 0)
+        beep_flush();
+
+    enableSpkOutput();
+
+    // Copy up to the (0, 0) terminator, never reading past the caller array.
+    memset(beepSeriesBuffer, 0, sizeof(beepSeriesBuffer));
+    size_t n = 0;
+    while ((n < (BEEP_SEQ_BUF_SIZE - 1)) && (beepSeries[2 * n] != 0)
+           && (beepSeries[2 * n + 1] != 0)) {
+        beepSeriesBuffer[n].freq = beepSeries[2 * n];
+        beepSeriesBuffer[n].duration = beepSeries[2 * n + 1];
+        n++;
+    }
+
+    if (n == 0)
+        return;
+
+    currentBeepDuration = beepSeriesBuffer[0].duration;
+    beepSeriesIndex = 0;
+    delayBeepUntilTick = true;
+}
+
 void vp_beepSeries(const uint16_t *beepSeries)
 {
     if (state.settings.vpLevel < vpBeep)
