@@ -94,6 +94,10 @@ void *ui_threadFunc(void *arg)
             // Enable Tx if channel allows it and we are in UI main screen
             rtx_cfg.txDisable = state.channel.rx_only || state.txDisable;
 
+            // SMS can be sent from the messages screens, where the voice PTT
+            // is blocked: only receive-only channels forbid sending packets.
+            rtx_cfg.pktTxDisable = state.channel.rx_only;
+
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.can = state.settings.m17_can;
             rtx_cfg.canRxEn = state.settings.m17_can_rx;

@@ -166,6 +166,13 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.reset();
         encoder.encodeLsf(lsf, frame);
 
+        // The UI blocks the voice PTT outside the main screens by setting
+        // txDisable, and the radio driver honours it. Packets are allowed from
+        // the messages screens, so lift the flag only while the packet is on
+        // the air (status is the live structure the radio driver reads).
+        const uint8_t savedTxDisable = status->txDisable;
+        status->txDisable = 0;
+
         radio_enableTx();
         modulator.invertPhase(invertTxPhase);
         modulator.start();
@@ -191,6 +198,7 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
         encoder.encodeEotFrame(frame);
         modulator.sendFrame(frame);
         modulator.stop();
+        status->txDisable = savedTxDisable;
         M17_DBG("TX: packet done (%d)\n", (int) ok);
     }
 
@@ -446,7 +454,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
     // Pending SMS: voice has priority, so it is checked after the PTT
     if(txDesc != nullptr)
     {
-        if(status->txDisable != 0)
+        if(status->pktTxDisable != 0)
         {
             // Transmission not allowed: give the packet back as failed
             struct pktDesc *d = txDesc;

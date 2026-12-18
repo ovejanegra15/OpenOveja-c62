@@ -43,6 +43,7 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.opMode        = OPMODE_NONE;
     rtxStatus.bandwidth     = BW_25;
     rtxStatus.txDisable     = 0;
+    rtxStatus.pktTxDisable  = 0;
     rtxStatus.opStatus      = OFF;
     rtxStatus.rxFrequency   = 430000000;
     rtxStatus.txFrequency   = 430000000;
