@@ -259,6 +259,7 @@ typedef struct ui_state_t
     bool     compose_body_editing;  // Editing the body field
     bool     compose_is_reply;      // Compose started from a received message
     uint8_t  messages_delete_pending; // 0 none, 1 delete one, 2 delete all
+    bool     messages_diag;           // Showing the SMS diagnostic screen
     // Which state to return to when we exit menu
     uint8_t last_main_state;
 #if defined(CONFIG_UI_NO_KEYBOARD)

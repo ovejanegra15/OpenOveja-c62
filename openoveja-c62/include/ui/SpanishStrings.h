@@ -103,7 +103,7 @@ const stringsTable_t spanishStrings =
     .send              = "Enviar",
     .to                = "Para",
     .smsArrived        = "Ha llegado un SMS!",
-    .deleteHint        = "# Borrar  * Todos",
+    .deleteHint        = "# Borrar * Todos 0 Diag",
     .deleteOne         = "# otra vez: borrar",
     .deleteAll         = "* otra vez: TODOS",
 };

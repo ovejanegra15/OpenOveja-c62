@@ -103,7 +103,7 @@ const stringsTable_t englishStrings =
     .send              = "Send",
     .to                = "To",
     .smsArrived        = "SMS received!",
-    .deleteHint        = "# Delete  * All",
+    .deleteHint        = "# Del * All 0 Diag",
     .deleteOne         = "# again: delete",
     .deleteAll         = "* again: ALL",
 };

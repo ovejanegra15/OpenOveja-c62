@@ -5,6 +5,7 @@
  */
 
 #include "hwconfig.h"
+#include "protocols/M17/SmsDiag.h"
 
 #include <stdio.h>
 #include <stddef.h>
@@ -256,6 +257,16 @@ void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg)
     // messages_list_seq field docs explain why an index cannot be trusted
     // across ticks.
     size_t idx = _ui_messagesListSelection(ui_state);
+
+    // Diagnostic screen: any key closes it, "0" opens it
+    if (ui_state->messages_diag) {
+        ui_state->messages_diag = false;
+        return;
+    }
+    if (msg.keys & KEY_0) {
+        ui_state->messages_diag = true;
+        return;
+    }
 
     // Deleting needs the same key twice: any other key cancels it.
     uint8_t pending = ui_state->messages_delete_pending;
@@ -570,6 +581,24 @@ void _ui_fsmMessagesCompose(ui_state_t *ui_state, kbd_msg_t msg)
 void _ui_drawMessagesList(ui_state_t *ui_state)
 {
     gfx_clearScreen();
+
+    if (ui_state->messages_diag) {
+        const struct smsDiag *d = &m17_sms_diag;
+        gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
+                  color_white, "SMS diag");
+        gfx_print(layout.line1_pos, layout.line1_font, TEXT_ALIGN_LEFT,
+                  color_white, "TX q%u ok%u er%u", (unsigned) d->txQueued,
+                  (unsigned) d->txDone, (unsigned) d->txErr);
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_LEFT,
+                  color_white, "LSF %u pk%u mt%u", (unsigned) d->rxLsf,
+                  (unsigned) d->rxLsfPkt, (unsigned) d->rxLsfMatch);
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_LEFT,
+                  color_white, "FR %u nd%u ok%u dr%u",
+                  (unsigned) d->rxPktFrames, (unsigned) d->rxNoDesc,
+                  (unsigned) d->rxDone, (unsigned) d->rxDrop);
+        return;
+    }
+
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER, color_white,
               currentLanguage->messages);
 

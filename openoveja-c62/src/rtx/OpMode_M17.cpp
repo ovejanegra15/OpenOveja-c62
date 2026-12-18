@@ -13,6 +13,7 @@
 #include "protocols/M17/Crypto.hpp"
 #include "protocols/M17/m17.h"
 #include "protocols/M17/PacketFramer.hpp"
+#include "protocols/M17/SmsDiag.h"
 #include "core/audio_codec.h"
 #include <errno.h>
 #include "core/gps.h"
@@ -33,6 +34,8 @@ extern mod17Calib_t mod17CalData;
 #else
 #define M17_DBG(...) do { } while (0)
 #endif
+
+struct smsDiag m17_sms_diag;
 
 // Set when a TX attempt failed: do not retry until the PTT is released
 static bool txFailed = false;
@@ -192,6 +195,11 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
     }
 
     // Hand the descriptor back, releasing the slot first
+    if(ok)
+        m17_sms_diag.txDone++;
+    else
+        m17_sms_diag.txErr++;
+
     if(txDesc == d)
     {
         txDesc = nullptr;
@@ -268,6 +276,7 @@ int OpMode_M17::addPacketTx(struct pktDesc *desc)
         }
     }
 
+    m17_sms_diag.txQueued++;
     M17_DBG("TX: packet queued, %u bytes\n", (unsigned) desc->size);
     return 0;
 }
@@ -276,7 +285,12 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
 {
     struct pktDesc *d = rxDesc;
     if(d == nullptr)
+    {
+        m17_sms_diag.rxNoDesc++;
         return;     // Nobody is waiting for a packet: drop it
+    }
+
+    m17_sms_diag.rxPktFrames++;
 
     struct m17Packet *pkt = static_cast< struct m17Packet * >(d->buffer);
 
@@ -313,6 +327,7 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
             {
                 rxDesc = nullptr;
                 barrier();
+                m17_sms_diag.rxDone++;
                 d->status = PKT_STATUS_DONE;
                 M17_DBG("RX: packet received, %d bytes\n", d->res);
             }
@@ -322,6 +337,7 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
         default:
             // Corrupted or out of sequence packet: drop it and wait for the
             // next one, the descriptor stays available.
+            m17_sms_diag.rxDrop++;
             M17_DBG("RX: packet dropped\n");
             pktDeframer.flush();
             boundDesc = nullptr;
@@ -436,6 +452,7 @@ void OpMode_M17::offState(rtxStatus_t *const status)
             struct pktDesc *d = txDesc;
             txDesc = nullptr;
             barrier();
+            m17_sms_diag.txErr++;
             d->status = PKT_STATUS_ERROR;
         }
         else
@@ -594,6 +611,13 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // frames are accumulated and handed to the message layer.
                 if(type == FrameType::LINK_SETUP)
                 {
+                    m17_sms_diag.rxLsf++;
+                    if(streamMode == false)
+                    {
+                        m17_sms_diag.rxLsfPkt++;
+                        if(canMatch && callMatch)
+                            m17_sms_diag.rxLsfMatch++;
+                    }
                     M17_DBG("RX LSF: %s -> %s, %s, can=%d (canOk=%d callOk=%d)\n",
                             (const char *) src, (const char *) dst,
                             streamMode ? "stream" : "packet",
