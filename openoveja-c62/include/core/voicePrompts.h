@@ -320,14 +320,6 @@ void vp_beep(uint16_t freq, uint16_t duration);
  */
 void vp_beepSeries(const uint16_t *beepSeries);
 
-/**
- * Play a melody even if the voice prompt level has beeps disabled. Used for
- * notifications the user must not miss, such as an incoming SMS.
- *
- * @param beepSeries: (frequency, duration) pairs ended by a (0, 0) pair.
- */
-void vp_notifySeries(const uint16_t *beepSeries);
-
 #ifdef __cplusplus
 } // extern "C"
 #endif

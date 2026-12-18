@@ -53,6 +53,7 @@
 #include <math.h>
 #include "ui/ui_default.h"
 #include "core/messages.h"
+#include "core/notify_tone.h"
 #include "protocols/M17/MessageSource.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
@@ -319,8 +320,6 @@ static bool redraw_needed = true;
 static bool standby = false;
 // End of the "SMS received" notice, in ms ticks. Zero when it is not shown.
 static long long sms_notify_until = 0;
-// Three rising tones played for a new SMS, as (frequency Hz, tenths of s).
-static const uint16_t SMS_MELODY[] = { 800, 3, 1000, 3, 1300, 6, 0, 0 };
 // Start of the flashlight blinking for a new SMS, in ms ticks. Zero when idle.
 static long long sms_flash_start = 0;
 static long long last_event_tick = 0;
@@ -1455,7 +1454,7 @@ void ui_updateFSM(bool *sync_rtx)
         sms_notify_until = tickNow + 5000;
         _ui_exitStandby(tickNow);
         redraw_needed = true;
-        vp_notifySeries(SMS_MELODY);
+        notify_playSms();
     }
     else if((sms_notify_until != 0) && (tickNow >= sms_notify_until))
     {
