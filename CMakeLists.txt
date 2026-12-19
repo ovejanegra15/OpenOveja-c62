@@ -129,6 +129,7 @@ target_sources(app
     openoveja-c62/src/core/audio_codec.c
     openoveja-c62/src/core/messages.c
     openoveja-c62/src/core/notify_tone.c
+    openoveja-c62/src/core/tetra_scan.c
     openoveja-c62/src/core/audio_stream.c
     openoveja-c62/src/core/audio_path.cpp
     openoveja-c62/src/core/data_conversion.c
