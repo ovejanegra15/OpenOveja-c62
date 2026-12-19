@@ -1428,6 +1428,7 @@ void ui_updateFSM(bool *sync_rtx)
 {
     // Message inbox housekeeping: must run on every pass, also when there are
     // no UI events, since packets arrive from the radio at any time.
+    notify_poll();
     size_t arrived = messages_task(last_state.channel.mode);
     long long tickNow = getTick();
 

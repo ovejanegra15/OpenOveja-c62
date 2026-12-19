@@ -43,12 +43,18 @@ bool toneMelody_render(const struct toneStep *steps, size_t position,
 size_t toneMelody_length(const struct toneStep *steps);
 
 /**
- * Play the "SMS received" notification through the speaker: two short beeps.
+ * Play the "SMS received" notification through the speaker: four short beeps.
  * It does not block the caller and does not depend on the voice prompt level.
  * The C62 has no buzzer or BK4819 beeps, so the tone goes through the same
  * audio path used for speech.
  */
 void notify_playSms(void);
+
+/**
+ * Release the resources of a finished notification melody. Cheap: call it
+ * regularly from the UI loop.
+ */
+void notify_poll(void);
 
 #ifdef __cplusplus
 }
