@@ -180,7 +180,9 @@ if(C62_DMR)
       ${C62_MBELIB_NEO}/src/ambe/ambe3600x2450.c
       ${C62_MBELIB_NEO}/src/ambe/ambe3600x2400.c
       ${C62_MBELIB_NEO}/src/ambe/ambe_common.c
+      ${C62_MBELIB_NEO}/src/imbe/*.c
       ${C62_MBELIB_NEO}/pffft/src/pffft.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
     )
     list(FILTER C62_MBELIB_SOURCES EXCLUDE REGEX ".*_enc\\.c$")
     target_sources(app PRIVATE ${C62_MBELIB_SOURCES})
@@ -190,7 +192,7 @@ if(C62_DMR)
       ${C62_MBELIB_NEO}/pffft/include/pffft
       ${C62_MBELIB_NEO}/src/internal
     )
-    target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE)
+    target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE MBE_OPENRTX)
   else()
     target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
   endif()
