@@ -1,0 +1,320 @@
+Only in ove/openoveja-c62/include/core: replay.h
+Only in ove/openoveja-c62/include/protocols: DMR
+Only in ove/openoveja-c62/include/rtx: OpMode_DMR.hpp
+Only in ove/openoveja-c62/src/protocols: DMR
+Only in ove/openoveja-c62/src/rtx: OpMode_DMR.cpp
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/openoveja-c62/src/rtx/rtx.cpp ove/openoveja-c62/src/rtx/rtx.cpp
+--- a/openoveja-c62/src/rtx/rtx.cpp	2026-12-18 07:22:18.000000000 +0000
++++ b/openoveja-c62/src/rtx/rtx.cpp	2026-12-20 09:51:27.406989308 +0000
+@@ -13,6 +13,9 @@
+ #ifdef CONFIG_TETRA
+ #include "rtx/OpMode_TETRA.hpp"
+ #endif
++#ifdef CONFIG_DMR_RX
++#include "rtx/OpMode_DMR.hpp"
++#endif
+ 
+ static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
+ static const rtxStatus_t *newCnf;       // Pointer for incoming config messages
+@@ -29,6 +32,9 @@
+ #ifdef CONFIG_TETRA
+ static OpMode_TETRA tetraMode;          // TETRA mode handler
+ #endif
++#ifdef CONFIG_DMR_RX
++static OpMode_DMR dmrMode;              // DMR receive mode handler
++#endif
+ 
+ 
+ void rtx_init(pthread_mutex_t *m)
+@@ -155,6 +161,9 @@
+                 #ifdef CONFIG_TETRA
+                 case OPMODE_TETRA: currMode = &tetraMode; break;
+                 #endif
++                #ifdef CONFIG_DMR_RX
++                case OPMODE_DMR:   currMode = &dmrMode;   break;
++                #endif
+                 default:   currMode = &noMode;
+             }
+ 
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/openoveja-c62/src/ui/default/ui.c ove/openoveja-c62/src/ui/default/ui.c
+--- a/openoveja-c62/src/ui/default/ui.c	2026-12-19 05:34:00.000000000 +0000
++++ b/openoveja-c62/src/ui/default/ui.c	2026-12-20 09:51:12.532266685 +0000
+@@ -1030,20 +1030,34 @@
+             }
+             break;
+         case 5:
+-            // Cycle through radio modes: FM, M17, TETRA
+-            #ifdef CONFIG_M17
+-            if(state.channel.mode == OPMODE_FM)
+-                state.channel.mode = OPMODE_M17;
+-            #ifdef CONFIG_TETRA
+-            else if(state.channel.mode == OPMODE_M17)
+-                state.channel.mode = OPMODE_TETRA;
+-            #endif
+-            else //catch any invalid states so they don't get locked out
+-            #endif
++        {
++            // Cycle through radio modes: FM, M17, TETRA, DMR
++            static const uint8_t modeCycle[] = {
++                OPMODE_FM,
++                #ifdef CONFIG_M17
++                OPMODE_M17,
++                #endif
++                #ifdef CONFIG_TETRA
++                OPMODE_TETRA,
++                #endif
++                #ifdef CONFIG_DMR_RX
++                OPMODE_DMR,
++                #endif
++            };
++            const size_t nModes = sizeof(modeCycle) / sizeof(modeCycle[0]);
++            size_t m = 0;
++            while((m < nModes) && (modeCycle[m] != state.channel.mode))
++                m++;
++
++            // Catch any invalid state so it doesn't get locked out: back to FM
++            if(m >= nModes)
+                 state.channel.mode = OPMODE_FM;
++            else
++                state.channel.mode = modeCycle[(m + 1) % nModes];
+             *sync_rtx = true;
+             vp_announceRadioMode(state.channel.mode, queueFlags);
+             break;
++        }
+         case 6:
+ 
+             switch(state.channel.power)
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/openoveja-c62/src/ui/default/ui_main.c ove/openoveja-c62/src/ui/default/ui_main.c
+--- a/openoveja-c62/src/ui/default/ui_main.c	2026-12-17 18:58:08.000000000 +0000
++++ b/openoveja-c62/src/ui/default/ui_main.c	2026-12-20 09:51:02.845533527 +0000
+@@ -15,6 +15,9 @@
+ #include "core/utils.h"
+ #include "ui/utils.h"
+ #include "core/messages.h"
++#ifdef CONFIG_DMR_RX
++#include "protocols/DMR/DmrStatus.h"
++#endif
+ #ifdef CONFIG_TETRA
+ #include "protocols/TETRA/TetraStatus.h"
+ 
+@@ -240,6 +243,105 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_DMR_RX
++/**
++ * Draw a symbol at the left of a line and centre a text on the line.
++ */
++static void _ui_dmrPrintWithSymbol(point_t pos, symbolSize_t symSize,
++                                   symbol_t symbol, fontSize_t font,
++                                   const char *text)
++{
++    gfx_drawSymbol(pos, symSize, TEXT_ALIGN_LEFT, color_white, symbol);
++    gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", text);
++}
++
++/**
++ * The DMR call to show, if any.
++ *
++ * @param ds: destination for the DMR status, static: the UI stack is small.
++ * @return the call to show, or NULL; points into ds.
++ */
++static const struct dmrStatusCall *_ui_dmrCall(struct dmrStatus *ds)
++{
++    dmr_getStatus(ds);
++    return dmr_shownCall(ds, getTick());
++}
++
++/**
++ * DMR receive: during a call the talking radio, the talkgroup or radio called
++ * and the timeslot, else what the receiver has locked to.
++ */
++static void _ui_drawDmrInfo(void)
++{
++    static struct dmrStatus ds;
++    const struct dmrStatusCall *sc = _ui_dmrCall(&ds);
++    char a[32], b[32];
++
++    if (sc != NULL) {
++        const struct dmrCall *c = &sc->call;
++
++        // Talking radio
++        if (c->ids)
++            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_dmrPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
++                               SYMBOL_CALL_MADE, layout.line1_font, a);
++
++        // Called talkgroup or radio
++        if (c->ids)
++            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
++                     (unsigned long) c->dst);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_dmrPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
++                               SYMBOL_CALL_RECEIVED, layout.line2_font, a);
++
++        // Timeslot and colour code
++        if (c->slot != 0)
++            snprintf(a, sizeof(a), "TS%u CC%u", (unsigned) c->slot,
++                     (unsigned) c->colourCode);
++        else
++            snprintf(a, sizeof(a), "Simplex CC%u", (unsigned) c->colourCode);
++        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
++                  color_white, "%s", a);
++
++        // Encrypted, the talker alias, or the call's state
++        if (c->encrypted) {
++            _ui_dmrPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
++                                   SYMBOL_LOCK, layout.line4_font, "encrypted");
++        } else if (c->slot <= 2 && ds.alias[c->slot][0] != '\0') {
++            snprintf(b, sizeof(b), "%.20s", ds.alias[c->slot]);
++            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
++                      color_white, "%s", b);
++        } else {
++            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
++                      color_white, "%s", sc->active ? "voice" : "ended");
++        }
++        return;
++    }
++
++    if (!ds.locked) {
++        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++                  color_white, "D searching");
++        return;
++    }
++
++    // Locked to a signal, no call
++    const char *who = (ds.sync == DMR_SYNC_BS)    ? "repeater" :
++                      (ds.sync == DMR_SYNC_MS)    ? "mobile" :
++                      (ds.sync == DMR_SYNC_TDMA1) ? "direct TS1" :
++                      (ds.sync == DMR_SYNC_TDMA2) ? "direct TS2" :
++                                                    "signal";
++    if (ds.ccKnown)
++        snprintf(a, sizeof(a), "D %s CC%u", who, (unsigned) ds.colourCode);
++    else
++        snprintf(a, sizeof(a), "D %s", who);
++    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++              color_white, "%s", a);
++}
++#endif
++
+ /**
+  * Check whether the current mode shows a call instead of the frequency.
+  */
+@@ -257,6 +359,12 @@
+         return _ui_tetraCallShown(&ts);
+     }
+ #endif
++#ifdef CONFIG_DMR_RX
++    if (last_state.channel.mode == OPMODE_DMR) {
++        static struct dmrStatus ds;
++        return _ui_dmrCall(&ds) != NULL;
++    }
++#endif
+     return false;
+ }
+ 
+@@ -382,9 +490,14 @@
+             break;
+ 
+         case OPMODE_DMR:
++            #ifdef CONFIG_DMR_RX
++            (void) ui_state;
++            _ui_drawDmrInfo();
++            #else
+             // Print talkgroup
+             gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                     color_white, "DMR TG%s", "");
++            #endif
+             break;
+ 
+         #ifdef CONFIG_M17
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/platform/drivers/baseband/radio_C62.cpp ove/platform/drivers/baseband/radio_C62.cpp
+--- a/platform/drivers/baseband/radio_C62.cpp	2026-12-13 17:46:25.000000000 +0000
++++ b/platform/drivers/baseband/radio_C62.cpp	2026-12-20 09:51:27.407205103 +0000
+@@ -144,11 +144,12 @@
+ 
+ /**
+  * Digital modes receive through the flat, wide M17 audio path: M17, and
+- * TETRA (receive only).
++ * TETRA and DMR (receive only).
+  */
+ static bool flatMode(enum opmode mode)
+ {
+-    return (mode == OPMODE_M17) || (mode == OPMODE_TETRA);
++    return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
++        || (mode == OPMODE_DMR);
+ }
+ 
+ /**
+@@ -304,6 +305,12 @@
+     if (config->txDisable == 1 || radioMode == OPMODE_TETRA)
+         return;
+ 
++    /* DMR is receive only: the transmitter never keys up in this mode */
++#ifndef CONFIG_DMR_TX
++    if (radioMode == OPMODE_DMR)
++        return;
++#endif
++
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_UHF_RX_LNA);
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_TX_PA);
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/platform/targets/c62/CMakeLists.txt ove/platform/targets/c62/CMakeLists.txt
+--- a/platform/targets/c62/CMakeLists.txt	2026-12-14 07:14:33.000000000 +0000
++++ b/platform/targets/c62/CMakeLists.txt	2026-12-20 09:51:47.973001732 +0000
+@@ -76,6 +76,11 @@
+ # C62_TETRA_SPEECH: play clear TETRA speech with OpenACELP, which west
+ #   fetches to modules/lib/openacelp.
+ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
++# C62_DMR: DMR receive mode ("D" after T under key 5): who calls whom on each
++#   timeslot, from the link control (openoveja-c62/include/protocols/DMR/
++#   DmrLink.h), the talker alias, the colour code. Receive only: the radio
++#   never transmits in this mode. The speech is not played yet.
++option(C62_DMR "DMR receive mode" ON)
+ set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
+ 
+ if(C62_WIDE_RX)
+@@ -154,8 +159,23 @@
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
+ endif()
+ 
++if(C62_DMR)
++  target_sources(app PRIVATE
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrDemod.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrAlias.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrLink.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrStatus.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
++  target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
++endif()
++
+ message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
+-               "(speech ${C62_TETRA_SPEECH}), REG_43 sweep ${C62_REG43_SWEEP}, "
++               "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
++               "REG_43 sweep ${C62_REG43_SWEEP}, "
+                "baseband dump ${C62_BASEBAND_DUMP} "
+                "(${C62_BASEBAND_DUMP_BAUD} baud, format "
+                "${C62_BASEBAND_DUMP_FORMAT}, burst ${C62_BASEBAND_DUMP_BURST})")
+diff -ru '--exclude=.git' '--exclude=firmware.zip' '--exclude=zephyr.bin' '--exclude=dsp_firmware.bin' ove_base/platform/targets/c62/hwconfig.h ove/platform/targets/c62/hwconfig.h
+--- a/platform/targets/c62/hwconfig.h	2026-12-13 17:46:26.000000000 +0000
++++ b/platform/targets/c62/hwconfig.h	2026-12-20 09:51:41.025181411 +0000
+@@ -67,6 +67,12 @@
+ /* TETRA direct mode: radians per unit of audio integrated over a symbol */
+ #define CONFIG_TETRA_BURST_GAIN 1.9e-5f
+ 
++/*
++ * DMR receive mode: the receiver's large state (demodulator, link, sample
++ * buffers) in PSRAM, as RAM is short
++ */
++#define CONFIG_DMR_SECTION ".psram_section"
++
+ /* Microphone audio input, set for C62_ADC_MIC_GAIN_D below */
+ #define CONFIG_MIC_GAIN 13
+ 
