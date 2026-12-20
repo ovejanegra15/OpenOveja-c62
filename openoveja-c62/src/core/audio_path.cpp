@@ -5,6 +5,7 @@
  */
 
 #include "core/audio_path.h"
+#include <pthread.h>
 #include <map>
 #include <set>
 
@@ -98,6 +99,7 @@ struct Route
 static std::set< int >        activePaths;      // IDs of currently active paths.
 static std::map< int, Route > routes;           // Route data of currently active paths.
 static int                    pathCounter = 1;  // Counter for path ID generation.
+static pthread_mutex_t pathMutex = PTHREAD_MUTEX_INITIALIZER;
 
 
 pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
@@ -173,7 +175,7 @@ enum PathStatus audioPath_getStatus(const pathId id)
     const auto it = routes.find(id);
 
     if(it == routes.end())
-        return PATH_CLOSED;
+        { pthread_mutex_unlock(&pathMutex); return PATH_CLOSED; }
 
     if(it->second.isActive())
         return PATH_OPEN;

@@ -169,8 +169,28 @@ if(C62_DMR)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
-  target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+    set(C62_MBELIB_NEO ${OPENRTX_ROOT}/lib/mbelib-neo)
+  if(EXISTS ${C62_MBELIB_NEO}/include/mbelib-neo/mbelib.h)
+    file(GLOB C62_MBELIB_SOURCES
+      ${C62_MBELIB_NEO}/openrtx_alloc.c
+      ${C62_MBELIB_NEO}/src/core/*.c
+      ${C62_MBELIB_NEO}/src/ecc/*.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2450.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2400.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe_common.c
+    )
+    list(FILTER C62_MBELIB_SOURCES EXCLUDE REGEX ".*_enc\\.c$")
+    target_sources(app PRIVATE ${C62_MBELIB_SOURCES})
+    target_include_directories(app PRIVATE
+      ${C62_MBELIB_NEO}/include
+      ${C62_MBELIB_NEO}/pffft/include
+    )
+    target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE)
+  else()
+    target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+  endif()
 endif()
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
