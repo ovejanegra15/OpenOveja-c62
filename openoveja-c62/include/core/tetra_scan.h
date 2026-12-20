@@ -107,6 +107,7 @@ struct tetraScan
 
     /* Voice hunt: survey both ranges, then watch the cells found */
     bool      hunt;             /**< Hunt mode                              */
+    uint8_t   huntRange;        /**< 0 = P1 and P2, 1 = P1 only, 2 = P2 only */
     bool      watching;         /**< Surveys are over: watching the cells   */
     uint8_t   cur;              /**< Cell being watched                     */
     long long tWatch;           /**< Time the watch of this cell started    */
@@ -130,12 +131,15 @@ void tetraScan_start(struct tetraScan *s, uint8_t range, long long now,
                      uint32_t *tune);
 
 /**
- * Start the voice hunt: survey P1 and P2, verify every peak, then watch the
+ * Start the voice hunt: survey the range, verify every peak, then watch the
  * cells found one after another and stay on any clear (not encrypted) voice
  * call. The surveys are repeated now and then. The radio must be retuned to
  * *tune, and following of calls to other carriers should be enabled.
+ *
+ * @param range: 1 = P1 only, 2 = P2 only, 0 = both, P1 first.
  */
-void tetraScan_startHunt(struct tetraScan *s, long long now, uint32_t *tune);
+void tetraScan_startHunt(struct tetraScan *s, uint8_t range, long long now,
+                         uint32_t *tune);
 
 /** Stop scanning. The radio stays tuned where it is. */
 void tetraScan_stop(struct tetraScan *s);

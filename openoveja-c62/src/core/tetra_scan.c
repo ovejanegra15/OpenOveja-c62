@@ -141,8 +141,8 @@ static void nextCandidate(struct tetraScan *s, long long now, uint32_t *tune)
         goTo(s, s->start + (uint32_t)i * TETRA_SCAN_STEP_HZ, now);
         *tune = s->freq;
     } else if (s->hunt) {
-        // Hunt: P1 done -> survey P2; P2 done -> watch the cells found
-        if (s->range == 1) {
+        // Hunt: with both ranges, P1 done -> survey P2. Then watch the cells
+        if ((s->huntRange == 0) && (s->range == 1)) {
             setRange(s, 2);
             startSurvey(s, now, tune);
         } else if (s->numHits > 0) {
@@ -154,7 +154,7 @@ static void nextCandidate(struct tetraScan *s, long long now, uint32_t *tune)
         } else {
             // Nothing found anywhere: start over
             s->sweeps++;
-            setRange(s, 1);
+            setRange(s, (s->huntRange == 2) ? 2 : 1);
             startSurvey(s, now, tune);
         }
     } else {
@@ -182,7 +182,7 @@ static bool nextCell(struct tetraScan *s, long long now, uint32_t *tune)
         s->sweeps++;
         s->watching = false;
         s->numHits  = 0;
-        setRange(s, 1);
+        setRange(s, (s->huntRange == 2) ? 2 : 1);
         startSurvey(s, now, tune);
         return true;
     }
@@ -219,11 +219,13 @@ void tetraScan_start(struct tetraScan *s, uint8_t range, long long now,
     startSurvey(s, now, tune);
 }
 
-void tetraScan_startHunt(struct tetraScan *s, long long now, uint32_t *tune)
+void tetraScan_startHunt(struct tetraScan *s, uint8_t range, long long now,
+                         uint32_t *tune)
 {
     memset(s, 0, sizeof(*s));
-    s->hunt = true;
-    setRange(s, 1);
+    s->hunt      = true;
+    s->huntRange = (range > 2) ? 0 : range;
+    setRange(s, (range == 2) ? 2 : 1);
     startSurvey(s, now, tune);
 }
 

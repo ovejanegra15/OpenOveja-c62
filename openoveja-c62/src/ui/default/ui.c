@@ -1464,16 +1464,24 @@ static void _ui_tetraScanStop(void)
     redraw_needed = true;
 }
 
+/* Start hunting clear voice: range 1 = P1, 2 = P2, 0 = both. */
+static void _ui_tetraHuntStart(uint8_t range, bool *sync_rtx)
+{
+    uint32_t tune = 0;
+    tetra_setFollowCalls(true);
+    tetraScan_startHunt(&tScan, range, getTick(), &tune);
+    _ui_tetraScanTune(tune, sync_rtx);
+    redraw_needed = true;
+}
+
 static bool _ui_tetraScanKey(kbd_msg_t msg, bool *sync_rtx)
 {
+    bool active = (tScan.state != TETRA_SCAN_IDLE);
+
     if (msg.long_press) {
-        // Long F1 or F2: hunt for clear voice over both ranges
+        // Long F1 or F2: hunt clear voice over both ranges
         if (msg.keys & (KEY_F1 | KEY_F2)) {
-            uint32_t tune = 0;
-            tetra_setFollowCalls(true);
-            tetraScan_startHunt(&tScan, getTick(), &tune);
-            _ui_tetraScanTune(tune, sync_rtx);
-            redraw_needed = true;
+            _ui_tetraHuntStart(0, sync_rtx);
             return true;
         }
         return false;
@@ -1485,30 +1493,16 @@ static bool _ui_tetraScanKey(kbd_msg_t msg, bool *sync_rtx)
     else if (msg.keys & KEY_F2)
         range = 2;
 
-    long long now = getTick();
-    uint32_t tune = 0;
-
-    if ((range != 0) && tScan.hunt && (tScan.state != TETRA_SCAN_IDLE)) {
-        _ui_tetraScanStop();
-        return true;
-    }
-
     if (range != 0) {
-        if ((tScan.state == TETRA_SCAN_IDLE) || (tScan.range != range)) {
-            tetraScan_start(&tScan, range, now, &tune);
-        } else if (tScan.state == TETRA_SCAN_FOUND) {
-            tetraScan_resume(&tScan, now, &tune);
-        } else {
-            // Same key while scanning: stop
+        // F1 hunts in P1, F2 in P2. The same key again stops it.
+        if (active && (tScan.huntRange == range))
             _ui_tetraScanStop();
-            return true;
-        }
-        _ui_tetraScanTune(tune, sync_rtx);
-        redraw_needed = true;
+        else
+            _ui_tetraHuntStart(range, sync_rtx);
         return true;
     }
 
-    if ((msg.keys & KEY_ESC) && (tScan.state != TETRA_SCAN_IDLE)) {
+    if ((msg.keys & KEY_ESC) && active) {
         _ui_tetraScanStop();        // stays tuned where it is
         return true;
     }
@@ -1605,8 +1599,9 @@ static void _ui_drawTetraScan(void)
     }
 
     if (tScan.hunt && (tScan.state == TETRA_SCAN_HUNT)) {
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                  "CAZA VOZ CLARA");
+        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "%s",
+                  (tScan.huntRange == 0) ? "CAZA P1+P2" :
+                  (tScan.huntRange == 1) ? "CAZA P1" : "CAZA P2");
         gfx_print(l2, FONT_SIZE_10PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s",
                   freqStr);
         gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
