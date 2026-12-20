@@ -186,6 +186,7 @@ if(C62_DMR)
     target_include_directories(app PRIVATE
       ${C62_MBELIB_NEO}/include
       ${C62_MBELIB_NEO}/pffft/include
+      ${C62_MBELIB_NEO}/src/internal
     )
     target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE)
   else()
