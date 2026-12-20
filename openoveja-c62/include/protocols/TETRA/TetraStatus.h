@@ -49,7 +49,30 @@ struct tetraStatus {
     uint16_t overruns;  /**< Sample blocks lost: the radio was too slow */
     uint16_t resyncs;   /**< Burst synchronisation restarts */
     int16_t carrierHz;  /**< Carrier offset estimate */
+
+    bool clearVoice;    /**< Clear (not encrypted) speech is being played */
+    bool following;     /**< Following a call to another carrier of the cell */
+    uint32_t followHz;  /**< Carrier being followed, Hz, 0 if none */
 };
+
+/**
+ * Follow calls to the carrier the network allocates them to (TMO). Off by
+ * default: the receiver then stays on the tuned carrier. Used by the voice hunt.
+ */
+void tetra_setFollowCalls(bool enable);
+bool tetra_followCalls(void);
+
+/**
+ * Is it worth following this call to another carrier? Only if it is a known
+ * speech call that is not flagged as encrypted. Called from the receiver.
+ */
+bool tetraStatus_callFollowable(uint16_t callId);
+
+/** The receiver is on a followed carrier (hz != 0) or back on the main one (0). */
+void tetraStatus_setFollow(uint32_t hz);
+
+/** Following, but no traffic for too long: the call ended unnoticed. */
+bool tetraStatus_followStale(void);
 
 /**
  * Copy the current TETRA status.

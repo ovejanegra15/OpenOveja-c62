@@ -15,9 +15,6 @@
 #include "core/utils.h"
 #include "ui/utils.h"
 #include "core/messages.h"
-#ifdef CONFIG_DMR_RX
-#include "protocols/DMR/DmrStatus.h"
-#endif
 #ifdef CONFIG_TETRA
 #include "protocols/TETRA/TetraStatus.h"
 
@@ -243,105 +240,6 @@ static void _ui_drawTetraLine1(ui_state_t *ui_state)
 }
 #endif
 
-#ifdef CONFIG_DMR_RX
-/**
- * Draw a symbol at the left of a line and centre a text on the line.
- */
-static void _ui_dmrPrintWithSymbol(point_t pos, symbolSize_t symSize,
-                                   symbol_t symbol, fontSize_t font,
-                                   const char *text)
-{
-    gfx_drawSymbol(pos, symSize, TEXT_ALIGN_LEFT, color_white, symbol);
-    gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", text);
-}
-
-/**
- * The DMR call to show, if any.
- *
- * @param ds: destination for the DMR status, static: the UI stack is small.
- * @return the call to show, or NULL; points into ds.
- */
-static const struct dmrStatusCall *_ui_dmrCall(struct dmrStatus *ds)
-{
-    dmr_getStatus(ds);
-    return dmr_shownCall(ds, getTick());
-}
-
-/**
- * DMR receive: during a call the talking radio, the talkgroup or radio called
- * and the timeslot, else what the receiver has locked to.
- */
-static void _ui_drawDmrInfo(void)
-{
-    static struct dmrStatus ds;
-    const struct dmrStatusCall *sc = _ui_dmrCall(&ds);
-    char a[32], b[32];
-
-    if (sc != NULL) {
-        const struct dmrCall *c = &sc->call;
-
-        // Talking radio
-        if (c->ids)
-            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
-        else
-            snprintf(a, sizeof(a), "-");
-        _ui_dmrPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
-                               SYMBOL_CALL_MADE, layout.line1_font, a);
-
-        // Called talkgroup or radio
-        if (c->ids)
-            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
-                     (unsigned long) c->dst);
-        else
-            snprintf(a, sizeof(a), "-");
-        _ui_dmrPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
-                               SYMBOL_CALL_RECEIVED, layout.line2_font, a);
-
-        // Timeslot and colour code
-        if (c->slot != 0)
-            snprintf(a, sizeof(a), "TS%u CC%u", (unsigned) c->slot,
-                     (unsigned) c->colourCode);
-        else
-            snprintf(a, sizeof(a), "Simplex CC%u", (unsigned) c->colourCode);
-        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
-                  color_white, "%s", a);
-
-        // Encrypted, the talker alias, or the call's state
-        if (c->encrypted) {
-            _ui_dmrPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
-                                   SYMBOL_LOCK, layout.line4_font, "encrypted");
-        } else if (c->slot <= 2 && ds.alias[c->slot][0] != '\0') {
-            snprintf(b, sizeof(b), "%.20s", ds.alias[c->slot]);
-            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
-                      color_white, "%s", b);
-        } else {
-            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
-                      color_white, "%s", sc->active ? "voice" : "ended");
-        }
-        return;
-    }
-
-    if (!ds.locked) {
-        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-                  color_white, "D searching");
-        return;
-    }
-
-    // Locked to a signal, no call
-    const char *who = (ds.sync == DMR_SYNC_BS)    ? "repeater" :
-                      (ds.sync == DMR_SYNC_MS)    ? "mobile" :
-                      (ds.sync == DMR_SYNC_TDMA1) ? "direct TS1" :
-                      (ds.sync == DMR_SYNC_TDMA2) ? "direct TS2" :
-                                                    "signal";
-    if (ds.ccKnown)
-        snprintf(a, sizeof(a), "D %s CC%u", who, (unsigned) ds.colourCode);
-    else
-        snprintf(a, sizeof(a), "D %s", who);
-    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
-              color_white, "%s", a);
-}
-#endif
-
 /**
  * Check whether the current mode shows a call instead of the frequency.
  */
@@ -357,12 +255,6 @@ static bool _ui_callShown(void)
         struct tetraStatus ts;
         tetra_getStatus(&ts);
         return _ui_tetraCallShown(&ts);
-    }
-#endif
-#ifdef CONFIG_DMR_RX
-    if (last_state.channel.mode == OPMODE_DMR) {
-        static struct dmrStatus ds;
-        return _ui_dmrCall(&ds) != NULL;
     }
 #endif
     return false;
@@ -490,14 +382,9 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
             break;
 
         case OPMODE_DMR:
-            #ifdef CONFIG_DMR_RX
-            (void) ui_state;
-            _ui_drawDmrInfo();
-            #else
             // Print talkgroup
             gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
                     color_white, "DMR TG%s", "");
-            #endif
             break;
 
         #ifdef CONFIG_M17

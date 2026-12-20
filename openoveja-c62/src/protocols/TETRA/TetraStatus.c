@@ -20,6 +20,12 @@ static pthread_mutex_t statusMutex = PTHREAD_MUTEX_INITIALIZER;
 static struct tetraStatus status; /* Under statusMutex */
 static long long lastCall;        /* Tick of the last call activity */
 static long long lastVoice;       /* Tick of the last traffic slot */
+static long long lastClear;       /* Tick of the last speech slot allowed to play */
+static long long followSince;     /* Tick of the last traffic while following */
+static volatile bool followEnabled;
+static uint16_t dataCallId;       /* Call known to carry data, not speech */
+static bool dataCall;
+#define FOLLOW_TIMEOUT_MS 12000   /* No traffic this long: go back to the main carrier */
 
 /*
  * Which timeslots carry clear speech of an identified talker (ISSI). Like an
@@ -141,6 +147,8 @@ bool tetraStatus_slotClear(uint8_t tn)
 #if 0
         ok = ok && now < identUntil[tn - 1];
 #endif
+        if (ok)
+            lastClear = now;
     }
     if (!ok)
         dbgRefused++;
@@ -195,8 +203,48 @@ void tetra_getStatus(struct tetraStatus *out)
     long long now = getTick();
     status.call = status.call && (now - lastCall < CALL_TIMEOUT_MS);
     status.voice = status.call && (now - lastVoice < VOICE_TIMEOUT_MS);
+    status.clearVoice = status.voice && !status.callEncrypted
+                        && (now - lastClear < VOICE_TIMEOUT_MS);
     *out = status;
     pthread_mutex_unlock(&statusMutex);
+}
+
+void tetra_setFollowCalls(bool enable)
+{
+    followEnabled = enable;
+}
+
+bool tetra_followCalls(void)
+{
+    return followEnabled;
+}
+
+bool tetraStatus_callFollowable(uint16_t callId)
+{
+    pthread_mutex_lock(&statusMutex);
+    bool ok = status.call && (status.callId == callId) && !status.callEncrypted
+              && !(dataCall && (dataCallId == callId));
+    pthread_mutex_unlock(&statusMutex);
+    return ok;
+}
+
+void tetraStatus_setFollow(uint32_t hz)
+{
+    pthread_mutex_lock(&statusMutex);
+    status.following = hz != 0;
+    status.followHz  = hz;
+    followSince      = getTick();    /* Grace period before looking for traffic */
+    pthread_mutex_unlock(&statusMutex);
+}
+
+bool tetraStatus_followStale(void)
+{
+    pthread_mutex_lock(&statusMutex);
+    long long now = getTick();
+    long long last = (lastVoice > followSince) ? lastVoice : followSince;
+    bool stale = status.following && (now - last > FOLLOW_TIMEOUT_MS);
+    pthread_mutex_unlock(&statusMutex);
+    return stale;
 }
 
 /**
@@ -244,6 +292,14 @@ static void onSds(const struct tetra_sds *s)
 static void onCall(const struct tetra_call *c)
 {
     noteCall(c);
+
+    /* Remember calls that carry data: following them is pointless */
+    if (c->circuit_type != 0) {
+        dataCallId = c->call_id;
+        dataCall   = true;
+    } else if (dataCall && dataCallId == c->call_id) {
+        dataCall = false;
+    }
 
     switch (c->what) {
         case TETRA_CALL_RELEASE:
@@ -365,6 +421,8 @@ void tetraStatus_reset(void)
 {
     pthread_mutex_lock(&statusMutex);
     memset(&status, 0, sizeof(status));
+    lastClear = 0;
+    dataCall  = false;
     memset(e2eeUntil, 0, sizeof(e2eeUntil));
     memset(identUntil, 0, sizeof(identUntil));
     memset(lastUm, 0, sizeof(lastUm));

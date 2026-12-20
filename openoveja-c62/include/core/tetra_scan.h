@@ -31,7 +31,9 @@ enum tetraScanState
     TETRA_SCAN_SETTLE,      /**< Waiting for the radio to settle after a retune */
     TETRA_SCAN_MEASURE,     /**< Surveying: measuring the signal level          */
     TETRA_SCAN_LINGER,      /**< Verifying a candidate: waiting for TETRA sync  */
-    TETRA_SCAN_FOUND        /**< Synchronised to a cell, tuned and stopped      */
+    TETRA_SCAN_FOUND,       /**< Synchronised to a cell, tuned and stopped      */
+    TETRA_SCAN_HUNT,        /**< Hunt: watching a cell for a clear voice call   */
+    TETRA_SCAN_LISTEN       /**< Hunt: clear voice present, staying on it       */
 };
 
 /** Longest range supported: 3 MHz / 12.5 kHz = 240 steps, plus one. */
@@ -62,6 +64,15 @@ struct tetraScanObs
     uint16_t  mcc;
     uint16_t  mnc;
     uint8_t   cc;
+
+    /* Voice hunt */
+    bool      call;         /**< A call is set up or traffic is flowing    */
+    bool      callEnc;      /**< ... and it is flagged as encrypted        */
+    bool      clearVoice;   /**< Clear speech is being played              */
+    bool      following;    /**< Following the call to another carrier     */
+    uint32_t  followHz;     /**< ... this one, Hz                          */
+    uint32_t  talker;       /**< Talking party SSI, 0 if unknown           */
+    uint32_t  callDst;      /**< Called (group) SSI, 0 if unknown          */
 };
 
 /**
@@ -93,6 +104,19 @@ struct tetraScan
     uint32_t  sweeps;           /**< Completed surveys                     */
     uint8_t   numHits;
     struct tetraScanHit hits[TETRA_SCAN_MAX_HITS];
+
+    /* Voice hunt: survey both ranges, then watch the cells found */
+    bool      hunt;             /**< Hunt mode                              */
+    bool      watching;         /**< Surveys are over: watching the cells   */
+    uint8_t   cur;              /**< Cell being watched                     */
+    long long tWatch;           /**< Time the watch of this cell started    */
+    long long tVoice;           /**< Last time clear voice was heard        */
+    long long tSurveyDone;      /**< Time the last survey pair ended        */
+    bool      activity;         /**< A call was seen during this watch      */
+    uint32_t  voiceCalls;       /**< Clear voice calls heard                */
+    uint32_t  lastTalker;       /**< Talker of the last clear voice call    */
+    uint32_t  lastDst;          /**< Called party of the last one           */
+    uint32_t  followHz;         /**< Carrier the voice is on, Hz            */
 };
 
 /**
@@ -104,6 +128,14 @@ struct tetraScan
  */
 void tetraScan_start(struct tetraScan *s, uint8_t range, long long now,
                      uint32_t *tune);
+
+/**
+ * Start the voice hunt: survey P1 and P2, verify every peak, then watch the
+ * cells found one after another and stay on any clear (not encrypted) voice
+ * call. The surveys are repeated now and then. The radio must be retuned to
+ * *tune, and following of calls to other carriers should be enabled.
+ */
+void tetraScan_startHunt(struct tetraScan *s, long long now, uint32_t *tune);
 
 /** Stop scanning. The radio stays tuned where it is. */
 void tetraScan_stop(struct tetraScan *s);

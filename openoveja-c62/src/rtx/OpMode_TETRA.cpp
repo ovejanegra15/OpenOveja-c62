@@ -213,12 +213,59 @@ OpMode_TETRA::OpMode_TETRA()
     , demodJumps(0)
     , basebandPath(-1)
     , basebandId(-1)
+    , rtxRef(nullptr)
+    , followMainHz(0)
 {
 }
 
 OpMode_TETRA::~OpMode_TETRA()
 {
     disable();
+}
+
+/* libtetra retune callback: forwards to the mode instance. */
+static bool tetraRetuneCb(void *user, const struct tetra_retune *r)
+{
+    return static_cast<OpMode_TETRA *>(user)->followCall(r);
+}
+
+bool OpMode_TETRA::followCall(const struct tetra_retune *r)
+{
+    if ((rtxRef == nullptr) || (r->freq_hz == 0))
+        return false;
+
+    if (r->reason == TETRA_RETUNE_CALL) {
+        // Only speech calls that are not flagged as encrypted are worth it
+        if (!tetraStatus_callFollowable(r->call_id))
+            return false;
+
+        if (followMainHz == 0)
+            followMainHz = rtxRef->rxFrequency;   // where to come back to
+
+        rtxRef->rxFrequency = r->freq_hz;
+        radio_updateConfiguration();
+        tetraStatus_setFollow(r->freq_hz);
+        return true;
+    }
+
+    // Back to the main carrier of the cell. The carriers of a cell share the
+    // TDMA timing, so the receiver stays synchronised: samples keep flowing.
+    rtxRef->rxFrequency = r->freq_hz;
+    radio_updateConfiguration();
+    followMainHz = 0;
+    tetraStatus_setFollow(0);
+    return true;
+}
+
+void OpMode_TETRA::returnToMain()
+{
+    if ((followMainHz == 0) || (rtxRef == nullptr))
+        return;
+
+    rtxRef->rxFrequency = followMainHz;
+    radio_updateConfiguration();
+    followMainHz = 0;
+    tetraStatus_setFollow(0);
 }
 
 void OpMode_TETRA::initDemod()
@@ -237,6 +284,7 @@ void OpMode_TETRA::reset()
     settle = SETTLE_SAMPLES;
     initDemod();
     tmoRuns = dmoRuns = true;
+    followMainHz = 0;       // a new configuration brings its own frequency
     resetDmo();
     resync(false);
     crcBase = 0;
@@ -271,10 +319,17 @@ void OpMode_TETRA::resync(bool overrun)
 {
     crcBase += tetra_tmo_crc_ok(&tmo);
 
+    // libtetra forgets which carrier it follows when it restarts
+    returnToMain();
+
     struct tetra_rx_config cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.cb = tetraStatus_onEvent;
     cfg.promiscuous = true;
+    if (tetra_followCalls()) {
+        cfg.user   = this;
+        cfg.retune = tetraRetuneCb;
+    }
     tetra_tmo_init(&tmo, &cfg);
     tmoLastCrc = getTick() - MODE_HOLD_MS;
     tetraStatus_lostSync(overrun);
@@ -305,6 +360,7 @@ void OpMode_TETRA::enable()
 
 void OpMode_TETRA::disable()
 {
+    followMainHz = 0;
     startRx = false;
     stopSampling();
     tetraSpeech_stop();
@@ -367,6 +423,8 @@ void OpMode_TETRA::receiveTmo(const int16_t *samples, size_t len)
 
 void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
 {
+    rtxRef = rtx;
+
     switch (rtx->opStatus) {
         case OFF:
             radio_disableRtx();
@@ -392,6 +450,10 @@ void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
         radio_enableRx();
         startRx = false;
     }
+
+    /* Following a call that ended unnoticed: back to the main carrier */
+    if ((followMainHz != 0) && tetraStatus_followStale())
+        returnToMain();
 
     /* A new frequency is a new cell: start from scratch */
     if (newCfg || resetRequest) {

@@ -19,6 +19,8 @@
  * Needs a 48 kHz RX audio input and a radio driver that sets up a wide,
  * flat receive path for OPMODE_TETRA.
  */
+struct tetra_retune;
+
 class OpMode_TETRA : public OpMode
 {
 public:
@@ -39,7 +41,15 @@ public:
         return false;
     }
 
+    /**
+     * libtetra asks to follow a call to another carrier of the cell, or to
+     * return to the main one. Runs in the receiving context (rtx thread).
+     */
+    bool followCall(const struct tetra_retune *r);
+
 private:
+    void returnToMain();
+
     void reset();
     void initDemod();
     void resetDmo();
@@ -54,6 +64,8 @@ private:
     uint32_t demodJumps; // Demodulator slips and re-acquisitions seen
     pathId basebandPath;
     streamId basebandId;
+    rtxStatus_t *rtxRef;   // Live rtx status, used to retune while following
+    uint32_t followMainHz; // Main carrier to go back to while following, 0 if not
 };
 
 #endif /* OPMODE_TETRA_H */
