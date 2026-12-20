@@ -186,6 +186,16 @@ if(C62_DMR)
     )
     list(FILTER C62_MBELIB_SOURCES EXCLUDE REGEX ".*_enc\\.c$")
     target_sources(app PRIVATE ${C62_MBELIB_SOURCES})
+    set_source_files_properties(${C62_MBELIB_SOURCES} PROPERTIES
+      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h;-include;${C62_MBELIB_NEO}/openrtx_float.h;-fsingle-precision-constant"
+    )
+    set_source_files_properties(
+      ${C62_MBELIB_NEO}/openrtx_alloc.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
+      PROPERTIES
+      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h"
+    )
     target_include_directories(app PRIVATE
       ${C62_MBELIB_NEO}/include
       ${C62_MBELIB_NEO}/pffft/include
