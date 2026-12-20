@@ -76,6 +76,11 @@ option(C62_TETRA_IF_DC_FILTER "BK4819 RX IF DC filter in TETRA mode" ON)
 # C62_TETRA_SPEECH: play clear TETRA speech with OpenACELP, which west
 #   fetches to modules/lib/openacelp.
 option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
+# C62_DMR: DMR receive mode ("D" after T under key 5): who calls whom on each
+#   timeslot, from the link control (openoveja-c62/include/protocols/DMR/
+#   DmrLink.h), the talker alias, the colour code. Receive only: the radio
+#   never transmits in this mode. The speech is not played yet.
+option(C62_DMR "DMR receive mode" ON)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
@@ -154,8 +159,58 @@ if(C62_TETRA)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
 endif()
 
+if(C62_DMR)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrDemod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrAlias.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrLink.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrStatus.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
+    set(C62_MBELIB_NEO ${OPENRTX_ROOT}/lib/mbelib-neo)
+  if(EXISTS ${C62_MBELIB_NEO}/include/mbelib-neo/mbelib.h)
+    file(GLOB C62_MBELIB_SOURCES
+      ${C62_MBELIB_NEO}/openrtx_alloc.c
+      ${C62_MBELIB_NEO}/src/core/*.c
+      ${C62_MBELIB_NEO}/src/ecc/*.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2450.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2400.c
+      ${C62_MBELIB_NEO}/src/ambe/ambe_common.c
+      ${C62_MBELIB_NEO}/src/imbe/*.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
+    )
+    list(FILTER C62_MBELIB_SOURCES EXCLUDE REGEX ".*_enc\\.c$")
+    target_sources(app PRIVATE ${C62_MBELIB_SOURCES})
+    set_source_files_properties(${C62_MBELIB_SOURCES} PROPERTIES
+      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h;-include;${C62_MBELIB_NEO}/openrtx_float.h;-fsingle-precision-constant"
+    )
+    set_source_files_properties(
+      ${C62_MBELIB_NEO}/openrtx_alloc.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft.c
+      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
+      PROPERTIES
+      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h"
+    )
+    target_include_directories(app PRIVATE
+      ${C62_MBELIB_NEO}/include
+      ${C62_MBELIB_NEO}/pffft/include
+      ${C62_MBELIB_NEO}/pffft/include/pffft
+      ${C62_MBELIB_NEO}/src/internal
+    )
+    target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE MBE_OPENRTX)
+  else()
+    target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+  endif()
+endif()
+
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
-               "(speech ${C62_TETRA_SPEECH}), REG_43 sweep ${C62_REG43_SWEEP}, "
+               "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
+               "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "
                "${C62_BASEBAND_DUMP_FORMAT}, burst ${C62_BASEBAND_DUMP_BURST})")

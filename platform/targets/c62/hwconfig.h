@@ -67,6 +67,12 @@ extern "C" {
 /* TETRA direct mode: radians per unit of audio integrated over a symbol */
 #define CONFIG_TETRA_BURST_GAIN 1.9e-5f
 
+/*
+ * DMR receive mode: the receiver's large state (demodulator, link, sample
+ * buffers) in PSRAM, as RAM is short
+ */
+#define CONFIG_DMR_SECTION ".psram_section"
+
 /* Microphone audio input, set for C62_ADC_MIC_GAIN_D below */
 #define CONFIG_MIC_GAIN 13
 
