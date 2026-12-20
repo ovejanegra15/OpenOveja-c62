@@ -1,0 +1,51 @@
+mbelib-neo, the maintained fork of mbelib (AMBE and IMBE vocoders), from
+https://github.com/arancormonk/mbelib-neo at commit 71dfaeb (2026-11-29,
+version 2.6.13), with PFFFT from https://github.com/arancormonk/pffft-neo at
+commit ac99e75f58d5c291c4fc5a0bc5b592c1ee20da8e (the version mbelib-neo pins,
+archive SHA-256 fafa45d3...31f9 checked). GPL-2.0-or-later, with the original
+mbelib's ISC notice and PFFFT's notice: see LICENSE and LICENSES/.
+
+Only the sources the AMBE+2 (3600x2450, DMR) decoder and encoder and the
+IMBE (P25) encoder link with are kept: not the other front ends
+(dstar_frame.c), the
+TETRA decoder (its codebook data is ETSI's, under terms of its own), the AVX2
+sources, the tests or the build files. The encoder sources (src/ambe/
+ambe3600x2450_enc.c, ambe3600x2400_enc.c, ambe_encoder.c, ambe_enc_search.c,
+src/core/mbe_encoder.c, mbe_speech_analysis.c, mbe_tone_detect.c,
+mbe_tone_fit.c) are built only with the C62's C62_DMR_TX and C62_DMR_VOICE
+options together.
+
+PATENT NOTICE: executables built from this code may be covered by patents;
+see legal/patents.md. OpenRTX builds it only on request (the C62's
+C62_DMR_VOICE option, off by default), and its release binaries leave it out.
+
+Changes for OpenRTX, marked "OpenRTX" in the sources:
+- src/internal/mbe_compiler.h: no thread-local storage with MBE_OPENRTX
+  (one decoding thread; the C62 has none).
+- src/ambe/ambe3600x2450.c: the 23 kB DCT cache in the section named by
+  MBE_OPENRTX_LARGE (PSRAM, not initialised at boot), and
+  mbe_openrtxReset() (new) to mark it empty before decoding.
+- src/ambe/ambe3600x2400.c: the same for its 23 kB DCT cache, which the
+  encoder links in, with mbe_openrtxReset2400() (new), called by
+  mbe_openrtxReset().
+- openrtx_alloc.h and openrtx_alloc.c (new), the header included first in
+  each source: allocations from a pool of their own in PSRAM (not the HAL's
+  private heap, csk_malloc, whose set-up at boot the radio did not survive);
+  64 kB with the encoder (MBE_OPENRTX_ENCODER), else 16 kB.
+- src/ambe/ambe3600x2450_enc.c: with MBE_OPENRTX, no tone frames (DTMF,
+  call progress): the tone detector, in double precision, kept the encoder
+  behind real time on the C62. Every frame is coded as speech.
+- src/imbe/imbe7200x4400_enc.c (the IMBE encoder, built with the C62's
+  C62_P25_TX, C62_DMR_TX and C62_DMR_VOICE options together): with
+  MBE_OPENRTX, no tone detection, every frame coded as speech, as the AMBE+2
+  encoder; mbe_openrtxImbe4400Tone() (new, declared in mbelib.h) codes a
+  single tone on request, for the roger beep. openrtx_alloc.c's pool is
+  112 kB with both encoders (MBE_OPENRTX_ENCODER_P25).
+- include/mbelib-neo/version.h: made from version.h.in.
+- openrtx_float.h (new), included before each source but PFFFT's (the
+  C62's CMakeLists.txt), with -fsingle-precision-constant: the library in
+  single precision, every double a float and the double maths functions
+  their float twins. On the C62's single-precision FPU the doubles ran in
+  software, about 70% of the decoder's time (10 ms a frame). The speech
+  differs from DVSI's parity in the last bits only: 75 to 80 dB SNR against
+  the double decoder on the same frames, at most 10 in 24000.
