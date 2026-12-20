@@ -439,7 +439,7 @@ void OpMode_DMR::enable()
 
     if (!initialised) {
         dmrLink_init(&receiver, onEvent, NULL);
-#ifdef PLATFORM_C62
+#if defined(PLATFORM_C62) && defined(CONFIG_DMR_KEYRING_TEXT)
         keyring_loadText(c62KeysText);
 #endif
         initialised = true;
