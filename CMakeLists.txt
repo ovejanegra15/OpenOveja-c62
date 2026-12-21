@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.20.0)
+add_compile_definitions(CONFIG_NXDN_RX CONFIG_P25_RX CONFIG_DMR_RX CONFIG_DMR_VOICE)
 
 #
 # Zephyr build system imposes to have a fixed folder structure for the target-specific
@@ -189,5 +190,6 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
 
 
