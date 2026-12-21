@@ -83,6 +83,23 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 option(C62_DMR "DMR receive mode" ON)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
+# --- Protocolos añadidos desde Super62 (DMR TX/VOICE, NXDN, P25, DV, D-STAR, YSF) ---
+option(C62_NXDN "NXDN receive mode" ON)
+option(C62_NXDN_TX "NXDN transmit test" ON)
+option(C62_P25 "P25 Phase 1 receive mode" ON)
+option(C62_P25_TX "P25 transmit test" ON)
+set(C62_P25_TX_TG 1 CACHE STRING "P25 transmit test: talkgroup")
+set(C62_P25_TX_SRC 1 CACHE STRING "P25 transmit test: this radio")
+set(C62_P25_TX_NAC 0x293 CACHE STRING "P25 transmit test: NAC")
+option(C62_P25_ROAM "P25 roaming between control channels" ON)
+option(C62_NXDN_ROAM "NXDN roaming between control channels" ON)
+option(C62_DV "D-STAR and YSF receive modes" ON)
+option(C62_DV_TX "D-STAR and YSF transmit" ON)
+option(C62_DMR_TX "DMR transmit test" ON)
+option(C62_DMR_VOICE "DMR speech, with mbelib-neo" ON)
+set(C62_DMR_TX_SRC 1 CACHE STRING "DMR transmit test: this radio")
+set(C62_DMR_TX_TG 1 CACHE STRING "DMR transmit test: talkgroup")
+
 if(C62_WIDE_RX)
   target_compile_definitions(app PRIVATE C62_WIDE_RX)
 endif()
@@ -208,8 +225,79 @@ if(C62_DMR)
   endif()
 endif()
 
+# --- Protocolos añadidos desde Super62: NXDN, P25, DV, D-STAR, YSF, DMR TX ---
+if(C62_NXDN)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCoding.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnLink.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnStatus.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTrunk.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_NXDN.cpp)
+  target_compile_definitions(app PRIVATE CONFIG_NXDN_RX)
+  if(C62_NXDN_ROAM)
+    target_compile_definitions(app PRIVATE CONFIG_NXDN_ROAM)
+  endif()
+endif()
+
+if(C62_P25)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Coding.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Demod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Link.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
+  target_compile_definitions(app PRIVATE CONFIG_P25_RX)
+  if(C62_P25_ROAM)
+    target_compile_definitions(app PRIVATE CONFIG_P25_ROAM)
+  endif()
+endif()
+
+if(C62_DV)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/conv.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DSTAR/DstarRx.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/YSF/YsfDemod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/YSF/YsfLink.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DV/DvStatus.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DV.cpp)
+  target_compile_definitions(app PRIVATE CONFIG_DSTAR CONFIG_YSF)
+endif()
+
+if(C62_DMR_TX)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTx.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrMod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTxVoice.c)
+  if(C62_NXDN AND C62_NXDN_TX)
+    target_sources(app PRIVATE
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTx.c)
+    target_compile_definitions(app PRIVATE CONFIG_NXDN_TX)
+  endif()
+  if(C62_DV AND C62_DV_TX)
+    target_sources(app PRIVATE
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DV/DvTx.c)
+    target_compile_definitions(app PRIVATE CONFIG_DV_TX)
+  endif()
+  if(C62_P25 AND C62_P25_TX)
+    target_sources(app PRIVATE
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Mod.c
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Tx.c)
+    target_compile_definitions(app PRIVATE CONFIG_P25_TX
+      C62_P25_TX_TG=${C62_P25_TX_TG} C62_P25_TX_SRC=${C62_P25_TX_SRC}
+      C62_P25_TX_NAC=${C62_P25_TX_NAC})
+  endif()
+  target_compile_definitions(app PRIVATE CONFIG_DMR_TX
+    C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG})
+endif()
+
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
+               "NXDN ${C62_NXDN}, P25 ${C62_P25}, DV ${C62_DV}, "
+               "DMR TX ${C62_DMR_TX}, DMR VOICE ${C62_DMR_VOICE}, "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "
