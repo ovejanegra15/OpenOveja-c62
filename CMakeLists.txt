@@ -68,6 +68,8 @@ execute_process(COMMAND git describe --tags --dirty --always
 
 target_compile_definitions(app
   PRIVATE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
     _GNU_SOURCE
     FONT_UBUNTU_REGULAR
     CODEC2_MODE_EN_DEFAULT=0
@@ -187,4 +189,5 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
 
