@@ -198,8 +198,27 @@ int nvm_writeSettings(const settings_t *settings);
  */
 int nvm_writeSettingsAndVfo(const settings_t *settings, const channel_t *vfo);
 
+
+#ifdef CONFIG_NXDN_RX
+/**
+ * The NXDN trunk table kept across power off (OpMode_NXDN.cpp): read the
+ * newest one written with this length.
+ *
+ * @return false if there is none.
+ */
+bool nvm_readNxdnTable(void *buf, size_t len);
+
+/**
+ * Keep the NXDN trunk table.
+ *
+ * @return 0 on success, -1 on failure.
+ */
+int nvm_writeNxdnTable(const void *buf, size_t len);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
 
 #endif /* NVMEM_H */
+

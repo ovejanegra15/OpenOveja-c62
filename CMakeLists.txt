@@ -138,6 +138,8 @@ target_sources(app
     openoveja-c62/src/core/voicePromptUtils.c
     openoveja-c62/src/core/voicePromptData.S
     openoveja-c62/src/core/nvmem_access.c
+    openoveja-c62/src/core/chlist.c
+    openoveja-c62/src/core/keyring.c
     openoveja-c62/src/rtx/rtx.cpp
     openoveja-c62/src/rtx/OpMode_FM.cpp
     openoveja-c62/src/rtx/OpMode_M17.cpp
@@ -185,3 +187,4 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
