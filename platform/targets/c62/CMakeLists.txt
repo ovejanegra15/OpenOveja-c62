@@ -328,6 +328,7 @@ zephyr_linker_sources(DATA_SECTIONS lsf_service.ld)
 target_include_directories(app
   PRIVATE
     ${OPENRTX_ROOT}/platform/targets/c62
+    ${OPENRTX_ROOT}/openoveja-c62/include
 )
 
 target_compile_definitions(app PRIVATE PLATFORM_C62)
@@ -383,5 +384,3 @@ else()
 endif()
 
 message(STATUS "C62 DSP firmware: ${C62_DSP_FIRMWARE_OUT}, flash at 0x100000")
-
-
