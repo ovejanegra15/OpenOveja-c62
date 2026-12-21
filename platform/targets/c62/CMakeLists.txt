@@ -294,6 +294,24 @@ if(C62_DMR_TX)
     C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG})
 endif()
 
+
+# C62_KEYS: a plain-text descrambler keyring (core/keyring.h), compiled into
+# the firmware and loaded when a digital mode starts. Personal and local, like
+# the channel list; unset means an empty keyring (every call passes through).
+if(C62_KEYS)
+  get_filename_component(C62_KEYS_FILE ${C62_KEYS} ABSOLUTE
+                         BASE_DIR ${OPENRTX_ROOT})
+  if(NOT EXISTS ${C62_KEYS_FILE})
+    message(FATAL_ERROR "C62_KEYS: ${C62_KEYS_FILE} not found")
+  endif()
+  file(READ ${C62_KEYS_FILE} C62_KEYS_CONTENT)
+else()
+  set(C62_KEYS_CONTENT "")
+endif()
+configure_file(${OPENRTX_ROOT}/platform/targets/c62/c62_keys_gen.cpp.in
+               ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp @ONLY)
+target_sources(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp)
+
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
                "NXDN ${C62_NXDN}, P25 ${C62_P25}, DV ${C62_DV}, "
@@ -365,4 +383,5 @@ else()
 endif()
 
 message(STATUS "C62 DSP firmware: ${C62_DSP_FIRMWARE_OUT}, flash at 0x100000")
+
 
