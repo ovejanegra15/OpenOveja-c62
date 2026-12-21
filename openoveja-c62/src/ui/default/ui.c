@@ -1043,13 +1043,43 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 5:
-            // Cycle through radio modes: FM, M17, TETRA
+            // Cycle through radio modes: FM, M17, TETRA, DMR, NXDN, P25
             #ifdef CONFIG_M17
             if(state.channel.mode == OPMODE_FM)
                 state.channel.mode = OPMODE_M17;
             #ifdef CONFIG_TETRA
             else if(state.channel.mode == OPMODE_M17)
                 state.channel.mode = OPMODE_TETRA;
+            #endif
+            #ifdef CONFIG_DMR_RX
+            #ifdef CONFIG_TETRA
+            else if(state.channel.mode == OPMODE_TETRA)
+            #else
+            else if(state.channel.mode == OPMODE_M17)
+            #endif
+                state.channel.mode = OPMODE_DMR;
+            #endif
+            #ifdef CONFIG_NXDN_RX
+            #ifdef CONFIG_DMR_RX
+            else if(state.channel.mode == OPMODE_DMR)
+            #elif defined(CONFIG_TETRA)
+            else if(state.channel.mode == OPMODE_TETRA)
+            #else
+            else if(state.channel.mode == OPMODE_M17)
+            #endif
+                state.channel.mode = OPMODE_NXDN;
+            #endif
+            #ifdef CONFIG_P25_RX
+            #ifdef CONFIG_NXDN_RX
+            else if(state.channel.mode == OPMODE_NXDN)
+            #elif defined(CONFIG_DMR_RX)
+            else if(state.channel.mode == OPMODE_DMR)
+            #elif defined(CONFIG_TETRA)
+            else if(state.channel.mode == OPMODE_TETRA)
+            #else
+            else if(state.channel.mode == OPMODE_M17)
+            #endif
+                state.channel.mode = OPMODE_P25;
             #endif
             else //catch any invalid states so they don't get locked out
             #endif
@@ -3222,3 +3252,4 @@ void ui_terminate()
 {
     messages_terminate();
 }
+
