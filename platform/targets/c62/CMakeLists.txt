@@ -312,6 +312,8 @@ configure_file(${OPENRTX_ROOT}/platform/targets/c62/c62_keys_gen.cpp.in
                ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp @ONLY)
 target_sources(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp)
 
+target_compile_definitions(app PRIVATE CONFIG_CHLIST)
+
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
                "NXDN ${C62_NXDN}, P25 ${C62_P25}, DV ${C62_DV}, "
