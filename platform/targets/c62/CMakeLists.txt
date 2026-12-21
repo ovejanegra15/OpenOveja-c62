@@ -235,7 +235,7 @@ if(C62_NXDN)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTrunk.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_NXDN.cpp)
-  target_compile_definitions(app PRIVATE CONFIG_NXDN_RX)
+  zephyr_compile_definitions(CONFIG_NXDN_RX)
   if(C62_NXDN_ROAM)
     target_compile_definitions(app PRIVATE CONFIG_NXDN_ROAM)
   endif()
@@ -250,7 +250,7 @@ if(C62_P25)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
-  target_compile_definitions(app PRIVATE CONFIG_P25_RX)
+  zephyr_compile_definitions(CONFIG_P25_RX)
   if(C62_P25_ROAM)
     target_compile_definitions(app PRIVATE CONFIG_P25_ROAM)
   endif()
@@ -386,3 +386,4 @@ else()
 endif()
 
 message(STATUS "C62 DSP firmware: ${C62_DSP_FIRMWARE_OUT}, flash at 0x100000")
+
