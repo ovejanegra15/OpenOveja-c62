@@ -12,6 +12,8 @@
  */
 
 #include <string.h>
+#include <stdint.h>
+#include <stddef.h>
 
 /* The decoder's plans take about 8 kB, the encoder's context about 38 kB */
 #if defined(MBE_OPENRTX_ENCODER)
