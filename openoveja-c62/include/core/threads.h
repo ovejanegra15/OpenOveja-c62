@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -12,13 +12,23 @@
 /**
  * Threads' stack sizes
  */
+#if defined(PLATFORM_C62)
+/*
+ * The C62 screens measure and format text in nested helpers (TETRA idle,
+ * call and log screens): newlib's snprintf alone takes about 1 KB.
+ */
+#define UI_THREAD_STKSIZE     6144
+#else
 #define UI_THREAD_STKSIZE     2048
+#endif
 #if defined(PLATFORM_C62) && defined(CONFIG_TETRA)
 /*
  * The TETRA mode decodes in the rtx thread: libtetra needs up to about 1.5
  * KB (Viterbi, MAC, SDS), plus the event callback and newlib's snprintf.
+ * Measured on the radio (debug console "th"): 3552 of 4096 bytes used after
+ * a few minutes on a busy network. The stack is malloc'd, without a guard.
  */
-#define RTX_THREAD_STKSIZE    4096
+#define RTX_THREAD_STKSIZE    6144
 #elif defined(PLATFORM_C62)
 #define RTX_THREAD_STKSIZE    1024
 #else

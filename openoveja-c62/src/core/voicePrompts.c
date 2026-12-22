@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -22,7 +22,7 @@
 #include <errno.h>
 
 static const uint32_t VOICE_PROMPTS_DATA_MAGIC = 0x5056;   //'VP'
-static const uint32_t VOICE_PROMPTS_DATA_VERSION = 0x1000; // v1000 OpenOveja-c62
+static const uint32_t VOICE_PROMPTS_DATA_VERSION = 0x1000; // v1000 OpenRTX
 
 #define VOICE_PROMPTS_TOC_SIZE 350
 #define CODEC2_HEADER_SIZE 7

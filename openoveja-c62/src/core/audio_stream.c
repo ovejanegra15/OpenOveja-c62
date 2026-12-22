@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -95,10 +95,8 @@ streamId audioStream_start(const pathId path, stream_sample_t * const buf,
 
     for(size_t i = 0; i < MAX_NUM_DEVICES; i++)
     {
-        if(devs[i].endpoint == endpoint) {
+        if(devs[i].endpoint == endpoint)
             dev = &devs[i];
-            break;
-        }
     }
 
     // No audio device found
@@ -157,7 +155,6 @@ void audioStream_stop(const streamId id)
 
     streams[id].dev->driver->stop(&(streams[id].ctx));
     streams[id].dev->driver->sync(&(streams[id].ctx), false);
-    streams[id].ctx.running = 0;
     streams[id].path = 0;
 }
 

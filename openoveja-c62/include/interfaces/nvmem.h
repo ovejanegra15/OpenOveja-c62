@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -7,6 +7,8 @@
 #ifndef NVMEM_H
 #define NVMEM_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "core/cps.h"
 #include "core/settings.h"
@@ -174,7 +176,7 @@ void nvm_readHwInfo(hwInfo_t *info);
 int nvm_readVfoChannelData(channel_t *channel);
 
 /**
- * Read OpenOveja-c62 settings from storage.
+ * Read OpenRTX settings from storage.
  *
  * @param settings: pointer to the settings_t data structure to be populated.
  * @return 0 on success, -1 on failure
@@ -182,7 +184,7 @@ int nvm_readVfoChannelData(channel_t *channel);
 int nvm_readSettings(settings_t *settings);
 
 /**
- * Write OpenOveja-c62 settings to storage.
+ * Write OpenRTX settings to storage.
  *
  * @param settings: pointer to the settings_t data structure to be written.
  * @return 0 on success, -1 on failure
@@ -190,14 +192,13 @@ int nvm_readSettings(settings_t *settings);
 int nvm_writeSettings(const settings_t *settings);
 
 /**
- * Write OpenOveja-c62 settings and VFO channel configuration to storage.
+ * Write OpenRTX settings and VFO channel configuration to storage.
  *
  * @param settings: pointer to the settings_t data structure to be written.
  * @param vfo: pointer to the VFO data structure to be written.
  * @return 0 on success, -1 on failure
  */
 int nvm_writeSettingsAndVfo(const settings_t *settings, const channel_t *vfo);
-
 
 #ifdef CONFIG_NXDN_RX
 /**
@@ -221,4 +222,3 @@ int nvm_writeNxdnTable(const void *buf, size_t len);
 #endif
 
 #endif /* NVMEM_H */
-

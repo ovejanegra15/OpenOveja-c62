@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -331,7 +331,6 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                 /* With the signal level: a strong one means the signal was
                  * still there, and the receiver lost it */
                 rssi_t rssi = radio_getRssi();
-                (void)rssi;
                 DLOG("dmr lock lost (%d dBm)", (int)rssi);
 #ifdef C62_BASEBAND_DUMP_TRIGGER
                 /* A recording of a lock lost on a strong signal, a few
@@ -372,9 +371,7 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                 dmrSpeech_burstCrypt(ev->u.voice.slot, ev->u.voice.bits,
                                      ev->u.voice.soft, key, ev->u.voice.mi,
                                      ev->u.voice.pos);
-            }
-#ifdef CONFIG_CHLIST
-            else if (!ev->u.voice.miKnown) {
+            } else if (!ev->u.voice.miKnown) {
                 /* Privacy flagged but no PI header: not RC4/AES Enhanced
                  * Privacy (those send a PI header), so Basic Privacy (a
                  * scrambler). Descramble with the channel's DMR key, else the keyring's (id 0:
@@ -388,7 +385,6 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                     dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
                                       ev->u.voice.soft, e->key[0]);
             }
-#endif
             break;
         }
         case DMR_EV_ALIAS:
@@ -439,7 +435,7 @@ void OpMode_DMR::enable()
 
     if (!initialised) {
         dmrLink_init(&receiver, onEvent, NULL);
-#if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
+#ifdef PLATFORM_C62
         keyring_loadText(c62KeysText);
 #endif
         initialised = true;

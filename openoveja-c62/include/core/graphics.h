@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -114,6 +114,51 @@ void gfx_renderRows(uint8_t startRow, uint8_t endRow);
  * whenever there is need to update the display.
  */
 void gfx_render();
+
+/**
+ * The framebuffer, for a copy of the screen elsewhere (a computer).
+ *
+ * @return CONFIG_SCREEN_WIDTH x CONFIG_SCREEN_HEIGHT RGB565 pixels, row by
+ * row; NULL if the display is not RGB565.
+ */
+const uint16_t *gfx_framebufferRgb565(void);
+
+/**
+ * @return a count, odd while a frame is being drawn (from the first change
+ * to the framebuffer until it is rendered), even while what is in it is on
+ * the display.
+ */
+uint32_t gfx_frameSeq(void);
+
+#ifdef CONFIG_GFX_DISPLAY_LIST
+/* Display list items (graphics.c) */
+#define GFX_DL_RECT 1
+#define GFX_DL_LINE 2
+#define GFX_DL_CIRCLE 3
+#define GFX_DL_PIXELS 4
+#define GFX_DL_TEXT 5
+#ifndef GFX_DL_MAX
+#define GFX_DL_MAX 2048 /**< Bytes of a frame's list */
+#endif
+
+/**
+ * The last frame rendered as drawing calls, for a copy of the screen drawn
+ * elsewhere at any size (graphics.c describes the items).
+ *
+ * @param buf: copied here.
+ * @param cap: at most this many bytes.
+ * @param seq: set to a count that changes with each frame published.
+ * @return its length; GFX_DL_NONE if the frame can't be told as a list
+ * (too long, or drawn in part); GFX_DL_BUSY if it was being published (try
+ * again).
+ */
+#define GFX_DL_NONE (-1)
+#define GFX_DL_BUSY (-2)
+int gfx_displayList(uint8_t *buf, size_t cap, uint32_t *seq);
+#endif
+
+/** @return how many times the framebuffer was sent to the display */
+uint32_t gfx_renderCount(void);
 
 /**
  * Clears a portion of the screen content
@@ -373,6 +418,35 @@ void gfx_drawBattery(point_t start, uint16_t width, uint16_t height,
 void gfx_drawSmeter(point_t start, uint16_t width, uint16_t height, rssi_t rssi,
                     uint8_t squelch, uint8_t volume, bool drawVolume,
                     color_t color);
+
+/**
+ * Colours of the Smeter + level meter.
+ */
+typedef struct {
+    color_t volume;    /**< Speaker volume bar */
+    color_t level;     /**< Level bar */
+    color_t rssi;      /**< RSSI bar */
+    color_t marks;     /**< Marks and S-level numbers */
+    color_t majorMark; /**< S3, S6 and S9 numbers */
+    color_t overMark;  /**< +10 and +20 numbers */
+} smeterColors_t;
+
+/**
+ * Function to draw Smeter + level meter of arbitrary size, in given colours.
+ * Version without squelch bar for digital protocols
+ * Starting coordinates are relative to the top left point.
+ * @param start: Smeter start point, in pixel coordinates.
+ * @param width: Smeter width
+ * @param height: Smeter height
+ * @param rssi: rssi level in dBm
+ * @param level: level in range {0, 255}
+ * @param volume: speaker volume level in range {0, 255}
+ * @param drawVolume: whether the volume bar should be drawn
+ * @param colors: colours of the parts
+ */
+void gfx_drawSmeterLevelColors(point_t start, uint16_t width, uint16_t height,
+                               rssi_t rssi, uint8_t level, uint8_t volume,
+                               bool drawVolume, const smeterColors_t *colors);
 
 /**
  * Function to draw Smeter + level meter of arbitrary size.

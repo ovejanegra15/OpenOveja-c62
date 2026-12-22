@@ -1,6 +1,5 @@
-#include <stdlib.h>
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -10,9 +9,13 @@
 #include "core/ui.h"
 #include "core/state.h"
 #include "core/threads.h"
+#include "core/tx_band.h"
 #include "core/graphics.h"
 #include "interfaces/platform.h"
 #include "interfaces/delays.h"
+#ifdef CONFIG_TETRA
+#include "protocols/TETRA/TetraStatus.h"
+#endif
 #include "interfaces/radio.h"
 #include "core/event.h"
 #include "rtx/rtx.h"
@@ -33,6 +36,24 @@ pthread_mutex_t rtx_mutex;
 /**
  * \internal Thread managing user input and UI
  */
+
+/**
+ * A channel's tone for the rtx configuration: a CTCSS frequency, or with
+ * CONFIG_DCS a DCS code (core/cps.h, RTX_TONE_DCS).
+ */
+static uint16_t toneConfig(uint8_t index, bool dcs, bool inverted)
+{
+#ifdef CONFIG_DCS
+    if (dcs)
+        return RTX_TONE_DCS | (inverted ? RTX_TONE_DCS_INV : 0)
+             | dcs_code[index % DCS_CODE_NUM];
+#else
+    (void)dcs;
+    (void)inverted;
+#endif
+    return ctcss_tone[index % CTCSS_FREQ_NUM];
+}
+
 void *ui_threadFunc(void *arg)
 {
     (void) arg;
@@ -61,13 +82,25 @@ void *ui_threadFunc(void *arg)
 
         pthread_mutex_lock(&state_mutex);   // Lock r/w access to radio state
         ui_updateFSM(&sync_rtx);            // Update UI FSM
+#ifdef CONFIG_TETRA
+        // The cell received in T mode, kept as the VFO (state.h); forgotten
+        // when a channel or frequency is picked
+        if(sync_rtx)
+            state.tetraCellHz = 0;
+        else if(state.channel.mode == OPMODE_TETRA)
+        {
+            uint32_t cell = tetraStatus_cellFreq();
+            if(cell != 0)
+                state.tetraCellHz = cell;
+        }
+#endif
         ui_saveState();                     // Save local state copy
         pthread_mutex_unlock(&state_mutex); // Unlock r/w access to radio state
 
         vp_tick();                           // continue playing voice prompts in progress if any.
 
-#ifdef C62_REMOTE
-        // The remote control changed the channel
+#if defined(C62_REMOTE) || defined(C62_PCLINK_DEBUG)
+        // The remote control or the debug console changed the channel
         extern volatile bool ui_rtxSyncRequest;
         if(ui_rtxSyncRequest)
         {
@@ -87,17 +120,39 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.txPower     = state.channel.power;
             rtx_cfg.sqlLevel    = state.settings.sqlLevel;
             rtx_cfg.rxToneEn    = state.channel.fm.rxToneEn;
-            rtx_cfg.rxTone      = ctcss_tone[state.channel.fm.rxTone];
+            rtx_cfg.rxTone      = toneConfig(state.channel.fm.rxTone,
+                                             state.channel.rxDcs,
+                                             state.channel.rxDcsInv);
             rtx_cfg.txToneEn    = state.channel.fm.txToneEn;
-            rtx_cfg.txTone      = ctcss_tone[state.channel.fm.txTone];
+            rtx_cfg.txTone      = toneConfig(state.channel.fm.txTone,
+                                             state.channel.txDcs,
+                                             state.channel.txDcsInv);
             rtx_cfg.toneEn      = state.tone_enabled;
+            /* AM: receive only, no tones */
+            rtx_cfg.am = (state.channel.mode == OPMODE_FM)
+                         && state.channel.am;
+            if (rtx_cfg.am) {
+                rtx_cfg.rxToneEn = false;
+                rtx_cfg.txToneEn = false;
+            }
 
             // Enable Tx if channel allows it and we are in UI main screen
-            rtx_cfg.txDisable = state.channel.rx_only || state.txDisable;
+            rtx_cfg.txDisable = state.channel.rx_only || state.txDisable
+                                || state.txTimedOut || state.settings.txOff
+                                || !txBand_rated(state.channel.tx_frequency)
+                                || rtx_cfg.am;
 
-            // SMS can be sent from the messages screens, where the voice PTT
-            // is blocked: only receive-only channels forbid sending packets.
-            rtx_cfg.pktTxDisable = state.channel.rx_only;
+#ifdef CONFIG_SCAN
+            // Dual-Watch looking at, or stopped on, its frequency
+            if (state.watchHz != 0) {
+                rtx_cfg.rxFrequency = state.watchHz;
+                rtx_cfg.txFrequency = state.watchHz;
+                rtx_cfg.rxToneEn = false;
+                rtx_cfg.txToneEn = false;
+                if (!state.watchTxOk || !txBand_rated(state.watchHz))
+                    rtx_cfg.txDisable = true;
+            }
+#endif
 
             // Copy new M17 CAN, source and destination addresses
             rtx_cfg.can = state.settings.m17_can;
@@ -227,6 +282,12 @@ void create_threads()
 
     #ifndef __ZEPHYR__
     pthread_attr_setstacksize(&ui_attr, UI_THREAD_STKSIZE);
+    #elif defined(CONFIG_UI_STACK_SECTION)
+    // In that section (on the C62, PSRAM), out of the heap that Codec2 and
+    // the other threads' stacks need
+    static uint8_t ui_thread_stack[UI_THREAD_STKSIZE]
+        __attribute__((section(CONFIG_UI_STACK_SECTION), aligned(8)));
+    pthread_attr_setstack(&ui_attr, ui_thread_stack, UI_THREAD_STKSIZE);
     #else
     void *ui_thread_stack = malloc(UI_THREAD_STKSIZE * sizeof(uint8_t));
     pthread_attr_setstack(&ui_attr, ui_thread_stack, UI_THREAD_STKSIZE);

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -127,14 +127,6 @@ void vp_announceRadioMode(const uint8_t mode, const enum vpQueueFlags flags)
 
         case OPMODE_TETRA:
             vp_queueString("TETRA", (enum vpFlags)0);
-            break;
-
-        case OPMODE_NXDN:
-            vp_queueString("NXDN", (enum vpFlags)0);
-            break;
-
-        case OPMODE_P25:
-            vp_queueString("P25", (enum vpFlags)0);
             break;
     }
 
@@ -672,7 +664,7 @@ void vp_announceAboutScreen()
 {
     vp_flush();
 
-    vp_queueStringTableEntry(&currentLanguage->openovejac62);
+    vp_queueStringTableEntry(&currentLanguage->openRTX);
 
     vp_queueStringTableEntry(&currentLanguage->Niccolo);
     vp_queueStringTableEntry(&currentLanguage->Silvano);
@@ -983,7 +975,7 @@ void vp_announceSplashScreen()
         localFlags |= vpqIncludeDescriptions;
     }
 
-    vp_queueStringTableEntry(&currentLanguage->openovejac62);
+    vp_queueStringTableEntry(&currentLanguage->openRTX);
     vp_queuePrompt(PROMPT_VFO);
     vp_announceFrequencies(state.channel.rx_frequency,
                            state.channel.tx_frequency, localFlags);
@@ -1020,4 +1012,3 @@ void vp_announceTimeZone(const int8_t timeZone, const enum vpQueueFlags flags)
 
     playIfNeeded(flags);
 }
-

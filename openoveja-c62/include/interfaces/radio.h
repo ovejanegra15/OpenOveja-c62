@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -107,6 +107,117 @@ void radio_setRxOffset(int32_t hz);
  * @return RSSI level in dBm.
  */
 rssi_t radio_getRssi();
+
+#ifdef CONFIG_FAST_COPY
+/**
+ * Fast copy (core/fast_copy.h): start measuring the frequency of a strong
+ * transmitter next to the radio, with the receive front end off so that
+ * only one that close gets through. While receiving.
+ */
+void radio_fastCopyStart();
+
+/**
+ * @param hz: the frequency measured, Hz.
+ * @return true when a measurement is ready; the scanner then stops until
+ * radio_fastCopyStart() again.
+ */
+bool radio_fastCopyFreq(uint32_t *hz);
+
+/**
+ * Listen on a frequency for a CTCSS tone or DCS code.
+ *
+ * @param hz: frequency, Hz.
+ */
+void radio_fastCopyTone(uint32_t hz);
+
+/**
+ * @param tone: the tone found, in the rtx encoding (CTCSS in tenths of Hz,
+ * or a DCS code with RTX_TONE_DCS, core/cps.h).
+ * @return true if one was found since radio_fastCopyTone().
+ */
+bool radio_fastCopyToneResult(uint16_t *tone);
+
+/** Stop the scanners. Reception is set up again with radio_enableRx(). */
+void radio_fastCopyStop();
+
+/**
+ * Fast copy of a DMR radio (core/fast_copy_sweep.h), after
+ * radio_fastCopyStart(): tune the receiver there, the frequency counter
+ * off, and read the signal strength once it has settled.
+ *
+ * @param hz: frequency, Hz.
+ * @param wide: the 25 kHz channel filter, else 12.5 kHz.
+ * @return the signal strength, dBm.
+ */
+rssi_t radio_fastCopySweepRssi(uint32_t hz, bool wide);
+#endif
+
+#ifdef CONFIG_BCAST_FM
+/**
+ * Broadcast FM receiver (core/bcast.h), a chip of its own: power it on and
+ * tune it, or power it off. Its audio reaches the speaker through the
+ * radio's receive audio path, with the transceiver's own audio off.
+ *
+ * @param hz: frequency, Hz, or 0 to power off.
+ */
+void radio_bcastPower(uint32_t hz);
+
+/** @param hz: frequency to tune, Hz. */
+void radio_bcastTune(uint32_t hz);
+
+/** @param mute: true to mute the broadcast receiver's audio. */
+void radio_bcastMute(bool mute);
+
+/**
+ * Signal of the broadcast station tuned.
+ *
+ * @param rssi: signal level, 0 to 255.
+ * @param snr: signal to noise, 0 to 15.
+ * @param railed: true if its frequency control is at a limit (not on a
+ * station).
+ */
+void radio_bcastSignal(uint8_t *rssi, uint8_t *snr, bool *railed);
+#endif
+
+#ifdef CONFIG_DTMF
+/**
+ * Send a DTMF key's two tones while transmitting (core/dtmf.h), the
+ * microphone muted meanwhile.
+ *
+ * @param low: row tone, Hz, or 0 to stop.
+ * @param high: column tone, Hz.
+ */
+void radio_setTxDtmf(uint16_t low, uint16_t high);
+#endif
+
+#ifdef CONFIG_SPECTRUM
+/**
+ * Spectrum view (core/spectrum.h): get ready to read the signal strength
+ * across a band, audio off. While receiving.
+ */
+void radio_spectrumStart();
+
+/**
+ * Tune to a frequency and read the signal strength there.
+ *
+ * @param hz: frequency, Hz.
+ * @return the signal strength, dBm.
+ */
+rssi_t radio_spectrumRssi(uint32_t hz);
+
+/** Done. Reception is set up again with radio_enableRx(). */
+void radio_spectrumStop();
+#endif
+
+#ifdef CONFIG_ROGER_BEEP
+/**
+ * While transmitting, add a tone to the transmitted audio, for roger beeps
+ * (core/roger_beep.h).
+ *
+ * @param hz: tone frequency, Hz; 0 turns the tone off.
+ */
+void radio_setTxTone(uint16_t hz);
+#endif
 
 /**
  * Get the current operating status of the radio module.

@@ -1,12 +1,14 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "core/state.h"
 #include "interfaces/radio.h"
 #include "hwconfig.h"
 #include <string.h>
+#include "interfaces/delays.h"
 #include "rtx/rtx.h"
 #include "rtx/OpMode_FM.hpp"
 #include "rtx/OpMode_M17.hpp"
@@ -15,6 +17,15 @@
 #endif
 #ifdef CONFIG_DMR_RX
 #include "rtx/OpMode_DMR.hpp"
+#ifdef CONFIG_NXDN_RX
+#include "rtx/OpMode_NXDN.hpp"
+#endif
+#ifdef CONFIG_P25_RX
+#include "rtx/OpMode_P25.hpp"
+#endif
+#endif
+#if defined(CONFIG_DSTAR) || defined(CONFIG_YSF)
+#include "rtx/OpMode_DV.hpp"
 #endif
 
 static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
@@ -35,6 +46,18 @@ static OpMode_TETRA tetraMode;          // TETRA mode handler
 #ifdef CONFIG_DMR_RX
 static OpMode_DMR dmrMode;              // DMR receive mode handler
 #endif
+#ifdef CONFIG_NXDN_RX
+static OpMode_NXDN nxdnMode;            // NXDN receive mode handler
+#endif
+#ifdef CONFIG_P25_RX
+static OpMode_P25 p25Mode;              // P25 receive mode handler
+#endif
+#ifdef CONFIG_DSTAR
+static OpMode_DV dstarMode(OPMODE_DSTAR); // D-STAR receive mode handler
+#endif
+#ifdef CONFIG_YSF
+static OpMode_DV ysfMode(OPMODE_YSF);   // YSF receive mode handler
+#endif
 
 
 void rtx_init(pthread_mutex_t *m)
@@ -49,7 +72,6 @@ void rtx_init(pthread_mutex_t *m)
     rtxStatus.opMode        = OPMODE_NONE;
     rtxStatus.bandwidth     = BW_25;
     rtxStatus.txDisable     = 0;
-    rtxStatus.pktTxDisable  = 0;
     rtxStatus.opStatus      = OFF;
     rtxStatus.rxFrequency   = 430000000;
     rtxStatus.txFrequency   = 430000000;
@@ -79,6 +101,37 @@ void rtx_init(pthread_mutex_t *m)
      */
     rssi         = radio_getRssi();
     reinitFilter = false;
+}
+
+/* The UI's TX timeout choices (ui.c); weak: UIs without them never time out */
+extern "C" const uint16_t tx_timeouts[] __attribute__((weak));
+extern "C" const uint8_t n_tx_timeouts __attribute__((weak));
+
+/*
+ * Transmit > TX timeout, checked here as well as in the UI: PTT held past it
+ * sets state.txTimedOut (the UI clears it, and beeps, when PTT is let go).
+ */
+bool rtx_txBlocked(bool transmitting)
+{
+    static long long since;
+    if(state.settings.txOff)
+        return true;
+    if(!transmitting)
+    {
+        since = 0;
+        return state.txTimedOut;
+    }
+    long long now = getTick();
+    if(since == 0)
+        since = now;
+    if(&n_tx_timeouts == NULL)
+        return false;
+    uint8_t n = state.settings.txTimeout;
+    if(n == 0 || n > n_tx_timeouts)
+        return false;
+    if(now - since >= (long long) tx_timeouts[n - 1] * 1000)
+        state.txTimedOut = true;
+    return state.txTimedOut;
 }
 
 void rtx_terminate()
@@ -164,6 +217,18 @@ void rtx_task()
                 #ifdef CONFIG_DMR_RX
                 case OPMODE_DMR:   currMode = &dmrMode;   break;
                 #endif
+                #ifdef CONFIG_NXDN_RX
+                case OPMODE_NXDN:  currMode = &nxdnMode;  break;
+                #endif
+                #ifdef CONFIG_P25_RX
+                case OPMODE_P25:   currMode = &p25Mode;   break;
+                #endif
+                #ifdef CONFIG_DSTAR
+                case OPMODE_DSTAR: currMode = &dstarMode; break;
+                #endif
+                #ifdef CONFIG_YSF
+                case OPMODE_YSF:   currMode = &ysfMode;   break;
+                #endif
                 default:   currMode = &noMode;
             }
 
@@ -230,21 +295,11 @@ rssi_t rtx_getRssi()
     return rssi;
 }
 
-int rtx_addPacketRx(struct pktDesc *desc)
-{
-    OpMode *mode = currMode;
-    if(mode == nullptr) return -ENODEV;
-    return mode->addPacketRx(desc);
-}
-
-int rtx_addPacketTx(struct pktDesc *desc)
-{
-    OpMode *mode = currMode;
-    if(mode == nullptr) return -ENODEV;
-    return mode->addPacketTx(desc);
-}
-
 bool rtx_rxSquelchOpen()
 {
+    // No mode before rtx_init(): other threads may ask during startup
+    if(currMode == nullptr)
+        return false;
+
     return currMode->rxSquelchOpen();
 }

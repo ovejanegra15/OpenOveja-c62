@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -7,6 +7,7 @@
 #ifndef INPUT_H
 #define INPUT_H
 
+#include "hwconfig.h"
 #include "interfaces/keyboard.h"
 #include <inttypes.h>
 #include <stdbool.h>
@@ -20,6 +21,17 @@ extern "C" {
  */
 static const uint16_t input_longPressTimeout = 700;
 
+#ifdef CONFIG_KEY_REPEAT
+/**
+ * Up or down kept pressed past the long-press: a repeat event (kbd_msg_t
+ * repeat set, long_press clear) every input_repeatSlowMs, then every
+ * input_repeatFastMs once the key has been held input_repeatFastAfterMs.
+ */
+static const uint16_t input_repeatSlowMs = 120;
+static const uint16_t input_repeatFastMs = 40;
+static const uint16_t input_repeatFastAfterMs = 2500;
+#endif
+
 /**
  * Structure that represents a keyboard event payload
  * The maximum size of an event payload is 30 bits
@@ -30,7 +42,8 @@ typedef union {
     struct {
         uint32_t long_press : 1;
         uint32_t keys       : 29;
-        uint32_t _padding   : 2;
+        uint32_t repeat     : 1; // Up or down kept pressed (KEY_REPEAT)
+        uint32_t _padding   : 1;
     };
 
     uint32_t value;

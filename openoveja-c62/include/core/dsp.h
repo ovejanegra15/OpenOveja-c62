@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -18,7 +18,7 @@ extern "C" {
 
 /*
  * This header contains various DSP utilities which can be used to condition
- * input or output signals when implementing digital modes on OpenOveja-c62.
+ * input or output signals when implementing digital modes on OpenRTX.
  */
 
 /**

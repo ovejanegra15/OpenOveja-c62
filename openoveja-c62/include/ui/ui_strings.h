@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 openovejac62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -70,7 +70,7 @@ typedef struct
     const char* pressPTTToStart;
     const char* flashRestore;
     const char* toRestoreFlashAnd;
-    const char* openovejac62;
+    const char* openRTX;
     const char* gpsSettings;
     const char* m17settings;
     const char* callsign;
@@ -100,17 +100,6 @@ typedef struct
     const char* CAN;
     const char* canRxCheck;
     const char* metaText;
-    const char* messages;
-    const char* message;
-    const char* newMessage;
-    const char* noMessages;
-    const char* reply;
-    const char* send;
-    const char* to;
-    const char* smsArrived;
-    const char* deleteHint;
-    const char* deleteOne;
-    const char* deleteAll;
 }
 stringsTable_t;
 

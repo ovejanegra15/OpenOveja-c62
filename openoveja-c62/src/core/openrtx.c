@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -19,14 +19,17 @@
 #include <stdlib.h>
 #endif
 
+#ifdef CONFIG_STARTUP_SOUND
+#include "core/startup_sound.h"
+#endif
+
 extern void *main_thread(void *arg);
 
-void openovejac62_init()
+void openrtx_init()
 {
     state.devStatus = STARTUP;
 
     #ifdef TARGET_C62
-    void platform_init_csk6(void);
     platform_init_csk6();    // Initialize low-level platform drivers for CSK6 (platform_init() name collision)
     #else
     platform_init();    // Initialize low-level platform drivers
@@ -63,15 +66,19 @@ void openovejac62_init()
     gfx_render();
     sleepFor(0u, 30u);
     display_setBacklightLevel(state.settings.brightness);
+
+    #ifdef CONFIG_STARTUP_SOUND
+    startupSound_play(state.settings.bootSound, 0);
+    #endif
 }
 
-void *openovejac62_run(void *arg)
+void *openrtx_run(void *arg)
 {
     (void) arg;
 
     state.devStatus = RUNNING;
 
-    // Start the OpenOveja-c62 threads
+    // Start the OpenRTX threads
     create_threads();
 
     // Jump to the device management thread

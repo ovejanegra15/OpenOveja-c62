@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -140,6 +140,143 @@ static PIXEL_T framebuffer[FB_SIZE];
 #else
 static PIXEL_T __attribute__((section(".bss.fb"))) framebuffer[FB_SIZE];
 #endif
+/* Odd from the first change to the framebuffer until it is rendered: a
+ * frame half drawn (gfx_frameSeq()) */
+static volatile uint32_t fbSeq;
+#define FB_TOUCH()        \
+    do {                  \
+        if (!(fbSeq & 1)) \
+            fbSeq++;      \
+    } while (0)
+#define FB_DONE()      \
+    do {               \
+        if (fbSeq & 1) \
+            fbSeq++;   \
+    } while (0)
+
+#ifdef CONFIG_GFX_DISPLAY_LIST
+/*
+ * The display list: each frame's drawing as calls (gfx_displayList()), for
+ * a copy of the screen drawn elsewhere at any size. Built from
+ * gfx_clearScreen() as the calls come; the calls inside another one (a
+ * rectangle's pixels, a glyph's) are not recorded. Published at each
+ * render. Items, little endian, colours as R, G, B, alpha:
+ *   GFX_DL_RECT   i16 x, i16 y, u16 w, u16 h, u8 fill, colour
+ *   GFX_DL_LINE   i16 x0, i16 y0, i16 x1, i16 y1, colour
+ *   GFX_DL_CIRCLE i16 x, i16 y, u16 r, colour
+ *   GFX_DL_PIXELS i16 x, i16 y, u16 count (a row), colour
+ *   GFX_DL_TEXT   u8 font, u8 align, i16 x, i16 baseline, u16 width,
+ *                 i16 clip top, i16 clip bottom, u16 right edge, colour,
+ *                 u8 n, n characters: one line as drawn (x its left end,
+ *                 width its pixels)
+ */
+#ifdef CONFIG_GFX_DL_SECTION
+#define DL_STORE __attribute__((section(CONFIG_GFX_DL_SECTION)))
+#else
+#define DL_STORE
+#endif
+static uint8_t dlBuild[GFX_DL_MAX] DL_STORE;
+static uint8_t dlPub[GFX_DL_MAX] DL_STORE;
+static size_t dlLen, dlPubLen;
+static bool dlFull, dlPubFull;
+static volatile uint32_t dlPubSeq;     /* Odd while being published */
+static uint8_t dlDepth;                /* Inside a recorded call */
+static size_t dlLastPixels = SIZE_MAX; /* Offset of the last pixel run */
+
+static uint8_t *dlItem(uint8_t type, size_t n)
+{
+    if (dlFull || dlLen + 1 + n > GFX_DL_MAX) {
+        dlFull = true;
+        return NULL;
+    }
+    uint8_t *p = &dlBuild[dlLen];
+    p[0] = type;
+    dlLen += 1 + n;
+    dlLastPixels = SIZE_MAX;
+    return p + 1;
+}
+
+static uint8_t *dlPut16(uint8_t *p, int32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    return p + 2;
+}
+
+static uint8_t *dlColour(uint8_t *p, color_t c)
+{
+    p[0] = c.r;
+    p[1] = c.g;
+    p[2] = c.b;
+    p[3] = c.alpha;
+    return p + 4;
+}
+
+static void dlReset(void)
+{
+    dlLen = 0;
+    dlFull = false;
+    dlLastPixels = SIZE_MAX;
+}
+
+static void dlPublish(void)
+{
+    dlPubSeq++;
+    memcpy(dlPub, dlBuild, dlLen);
+    dlPubLen = dlLen;
+    dlPubFull = dlFull;
+    dlPubSeq++;
+}
+
+static void dlPixel(point_t pos, color_t c)
+{
+    /* The run before, one pixel to the left in the same colour: longer */
+    if (dlLastPixels != SIZE_MAX) {
+        uint8_t *q = &dlBuild[dlLastPixels + 1];
+        int16_t x = (int16_t)(q[0] | (q[1] << 8));
+        int16_t y = (int16_t)(q[2] | (q[3] << 8));
+        uint16_t n = (uint16_t)(q[4] | (q[5] << 8));
+        if (y == pos.y && x + n == pos.x && q[6] == c.r && q[7] == c.g
+            && q[8] == c.b && q[9] == c.alpha) {
+            dlPut16(&q[4], n + 1);
+            return;
+        }
+    }
+    size_t at = dlLen;
+    uint8_t *p = dlItem(GFX_DL_PIXELS, 10);
+    if (p == NULL)
+        return;
+    p = dlPut16(p, pos.x);
+    p = dlPut16(p, pos.y);
+    p = dlPut16(p, 1);
+    dlColour(p, c);
+    dlLastPixels = at;
+}
+
+int gfx_displayList(uint8_t *buf, size_t cap, uint32_t *seq)
+{
+    for (int tries = 0; tries < 3; tries++) {
+        uint32_t s = dlPubSeq;
+        if (s & 1)
+            continue;
+        *seq = s;
+        if (dlPubFull || dlPubLen > cap)
+            return GFX_DL_NONE;
+        size_t n = dlPubLen;
+        memcpy(buf, dlPub, n);
+        if (dlPubSeq == s)
+            return (int)n;
+    }
+    return GFX_DL_BUSY;
+}
+
+#define DL_ENTER() ((void)dlDepth++)
+#define DL_LEAVE() ((void)dlDepth--)
+#else
+#define DL_ENTER() ((void)0)
+#define DL_LEAVE() ((void)0)
+#endif
+
 static char text[32];
 
 void gfx_init()
@@ -158,11 +295,37 @@ void gfx_terminate()
 void gfx_renderRows(uint8_t startRow, uint8_t endRow)
 {
     display_renderRows(startRow, endRow, framebuffer);
+    FB_DONE();
 }
 
+static volatile uint32_t renders;
 void gfx_render()
 {
     display_render(framebuffer);
+    renders++;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    dlPublish();
+#endif
+    FB_DONE();
+}
+
+uint32_t gfx_frameSeq(void)
+{
+    return fbSeq;
+}
+
+const uint16_t *gfx_framebufferRgb565(void)
+{
+#ifdef CONFIG_PIX_FMT_RGB565
+    return (const uint16_t *)framebuffer;
+#else
+    return NULL;
+#endif
+}
+
+uint32_t gfx_renderCount(void)
+{
+    return renders;
 }
 
 void gfx_clearRows(uint8_t startRow, uint8_t endRow)
@@ -172,12 +335,20 @@ void gfx_clearRows(uint8_t startRow, uint8_t endRow)
 
     uint16_t start = startRow * CONFIG_SCREEN_WIDTH * sizeof(PIXEL_T);
     uint16_t height = endRow - startRow * CONFIG_SCREEN_WIDTH * sizeof(PIXEL_T);
+    FB_TOUCH();
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    dlFull = true; /* Part of a frame: the list can't say it */
+#endif
     // Set the specified rows to 0x00 = make the screen black
     memset(framebuffer + start, 0x00, height);
 }
 
 void gfx_clearScreen()
 {
+    FB_TOUCH();
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    dlReset();
+#endif
     // Set the whole framebuffer to 0x00 = make the screen black
     memset(framebuffer, 0x00, FB_SIZE * sizeof(PIXEL_T));
 }
@@ -197,6 +368,11 @@ inline void gfx_setPixel(point_t pos, color_t color)
     if (pos.x >= CONFIG_SCREEN_WIDTH || pos.y >= CONFIG_SCREEN_HEIGHT
         || pos.x < 0 || pos.y < 0)
         return; // off the screen
+    FB_TOUCH();
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    if (dlDepth == 0)
+        dlPixel(pos, color);
+#endif
 
 #ifdef CONFIG_PIX_FMT_RGB565
     // Blend old pixel value and new one
@@ -226,6 +402,19 @@ inline void gfx_setPixel(point_t pos, color_t color)
 
 void gfx_drawLine(point_t start, point_t end, color_t color)
 {
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    if (dlDepth == 0) {
+        uint8_t *p = dlItem(GFX_DL_LINE, 12);
+        if (p != NULL) {
+            p = dlPut16(p, start.x);
+            p = dlPut16(p, start.y);
+            p = dlPut16(p, end.x);
+            p = dlPut16(p, end.y);
+            dlColour(p, color);
+        }
+    }
+#endif
+    DL_ENTER();
     int16_t steep = abs(end.y - start.y) > abs(end.x - start.x);
 
     if (steep) {
@@ -277,6 +466,7 @@ void gfx_drawLine(point_t start, point_t end, color_t color)
             err += dx;
         }
     }
+    DL_LEAVE();
 }
 
 void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
@@ -293,6 +483,20 @@ void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
         x_max = CONFIG_SCREEN_WIDTH - 1;
     if (y_max > (CONFIG_SCREEN_HEIGHT - 1))
         y_max = CONFIG_SCREEN_HEIGHT - 1;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    if (dlDepth == 0) {
+        uint8_t *p = dlItem(GFX_DL_RECT, 13);
+        if (p != NULL) {
+            p = dlPut16(p, start.x);
+            p = dlPut16(p, start.y);
+            p = dlPut16(p, (int32_t)x_max - start.x + 1);
+            p = dlPut16(p, (int32_t)y_max - start.y + 1);
+            *p++ = fill ? 1 : 0;
+            dlColour(p, color);
+        }
+    }
+#endif
+    DL_ENTER();
     for (int16_t y = start.y; y <= y_max; y++) {
         for (int16_t x = start.x; x <= x_max; x++) {
             if (y == start.y || y == y_max || x == start.x || x == x_max)
@@ -306,10 +510,23 @@ void gfx_drawRect(point_t start, uint16_t width, uint16_t height, color_t color,
             }
         }
     }
+    DL_LEAVE();
 }
 
 void gfx_drawCircle(point_t start, uint16_t r, color_t color)
 {
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    if (dlDepth == 0) {
+        uint8_t *p = dlItem(GFX_DL_CIRCLE, 10);
+        if (p != NULL) {
+            p = dlPut16(p, start.x);
+            p = dlPut16(p, start.y);
+            p = dlPut16(p, r);
+            dlColour(p, color);
+        }
+    }
+#endif
+    DL_ENTER();
     int16_t f = 1 - r;
     int16_t ddF_x = 1;
     int16_t ddF_y = -2 * r;
@@ -363,6 +580,7 @@ void gfx_drawCircle(point_t start, uint16_t r, color_t color)
         pos.y = start.y - x;
         gfx_setPixel(pos, color);
     }
+    DL_LEAVE();
 }
 
 void gfx_drawHLine(int16_t y, uint16_t height, color_t color)
@@ -514,6 +732,38 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
     start.x = reset_x;
     int16_t saved_start_y = start.y;
     uint16_t line_h = 0;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+    /* Each line as drawn: where it starts, its characters, how wide */
+    bool dlText = (dlDepth == 0);
+    char dlChars[64];
+    unsigned dlN = 0;
+    int16_t dlX = (int16_t)start.x, dlY = start.y;
+    uint16_t dlW = 0;
+#define DL_TEXT_LINE()                                  \
+    do {                                                \
+        if (dlText && dlN > 0) {                        \
+            uint8_t *p = dlItem(GFX_DL_TEXT, 19 + dlN); \
+            if (p != NULL) {                            \
+                *p++ = (uint8_t)size;                   \
+                *p++ = (uint8_t)alignment;              \
+                p = dlPut16(p, dlX);                    \
+                p = dlPut16(p, dlY);                    \
+                p = dlPut16(p, dlW);                    \
+                p = dlPut16(p, clip_top_y);             \
+                p = dlPut16(p, clip_bot_y);             \
+                p = dlPut16(p, max_x);                  \
+                p = dlColour(p, color);                 \
+                *p++ = (uint8_t)dlN;                    \
+                memcpy(p, dlChars, dlN);                \
+            }                                           \
+        }                                               \
+        dlN = 0;                                        \
+        dlW = 0;                                        \
+    } while (0)
+#else
+#define DL_TEXT_LINE() ((void)0)
+#endif
+    DL_ENTER();
 
     for (unsigned i = 0; i < len; i++) {
         /* Even the topmost pixel of the next glyph falls below clip_bot_y. */
@@ -524,6 +774,7 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
 
         /* Handle control characters before accessing the glyph table. */
         if (c == '\n') {
+            DL_TEXT_LINE();
             if (line_size > max_line_size)
                 max_line_size = line_size;
             line_size = get_line_size(f, &buf[i + 1], (uint16_t)(len - (i + 1)),
@@ -536,9 +787,17 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
                 start.x = reset_x;
             }
             start.y += f.yAdvance;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+            dlX = (int16_t)start.x;
+            dlY = start.y;
+#endif
             continue;
         } else if (c == '\r') {
+            DL_TEXT_LINE();
             start.x = reset_x;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+            dlX = (int16_t)start.x;
+#endif
             continue;
         }
 
@@ -555,13 +814,26 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
 
         /* Wrap when the glyph would exceed the right-edge limit. */
         if (start.x + glyph.xAdvance > max_x) {
+            DL_TEXT_LINE();
             if (line_size > max_line_size)
                 max_line_size = line_size;
             line_size = get_line_size(f, &buf[i], (uint16_t)(len - i), max_x);
             start.x = reset_x = get_reset_x(alignment, line_size, origin_x,
                                             max_x);
             start.y += f.yAdvance;
+#ifdef CONFIG_GFX_DISPLAY_LIST
+            dlX = (int16_t)start.x;
+            dlY = start.y;
+#endif
         }
+#ifdef CONFIG_GFX_DISPLAY_LIST
+        if (dlN == sizeof(dlChars)) {
+            DL_TEXT_LINE();
+            dlX = (int16_t)start.x;
+        }
+        dlChars[dlN++] = c;
+        dlW += glyph.xAdvance;
+#endif
 
         /* Draw pixels, suppressing those outside the clip window. */
         for (yy = 0; yy < h; yy++) {
@@ -586,6 +858,9 @@ point_t gfx_printBufferClipped(point_t start, fontSize_t size,
 
         start.x += glyph.xAdvance;
     }
+    DL_TEXT_LINE();
+    DL_LEAVE();
+#undef DL_TEXT_LINE
 
     if (line_size > max_line_size)
         max_line_size = line_size;
@@ -864,10 +1139,24 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
                          rssi_t rssi, uint8_t level, uint8_t volume,
                          bool drawVolume)
 {
-    color_t red = { 255, 0, 0, 255 };
-    color_t green = { 0, 255, 0, 255 };
-    color_t white = { 255, 255, 255, 255 };
-    color_t yellow = { 250, 180, 19, 255 };
+    static const smeterColors_t colors = {
+        .volume = { 255, 255, 255, 255 },
+        .level = { 0, 255, 0, 255 },
+        .rssi = { 255, 255, 255, 255 },
+        .marks = { 255, 255, 255, 255 },
+        .majorMark = { 250, 180, 19, 255 },
+        .overMark = { 255, 0, 0, 255 },
+    };
+
+    gfx_drawSmeterLevelColors(start, width, height, rssi, level, volume,
+                              drawVolume, &colors);
+}
+
+void gfx_drawSmeterLevelColors(point_t start, uint16_t width, uint16_t height,
+                               rssi_t rssi, uint8_t level, uint8_t volume,
+                               bool drawVolume, const smeterColors_t *colors)
+{
+    color_t white = colors->marks;
 
     fontSize_t font = FONT_SIZE_5PT;
     uint8_t font_height = gfx_getFontHeight(font);
@@ -879,7 +1168,8 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
         // Speaker Volume Bar
         uint16_t volume_width = (width * volume) / 255;
         point_t volume_pos = start;
-        gfx_drawRect(volume_pos, volume_width, volume_height, white, true);
+        gfx_drawRect(volume_pos, volume_width, volume_height, colors->volume,
+                     true);
     }
 
     // Level meter marks
@@ -894,18 +1184,18 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
     uint16_t level_height = bar_height * 3 / bar_height_divider;
     uint16_t level_width = (width * level) / 255;
     point_t level_pos = { start.x, (uint8_t)(start.y + 2 + volume_height) };
-    gfx_drawRect(level_pos, level_width, level_height, green, true);
+    gfx_drawRect(level_pos, level_width, level_height, colors->level, true);
 
     // RSSI bar
     uint16_t rssi_height = bar_height * 3 / bar_height_divider;
     uint16_t rssi_width = (rssiToSlevel(rssi) * (width - 1) / 11);
     point_t rssi_pos = { start.x, (uint8_t)(start.y + 5 + level_height
                                             + volume_height) };
-    gfx_drawRect(rssi_pos, rssi_width, rssi_height, white, true);
+    gfx_drawRect(rssi_pos, rssi_width, rssi_height, colors->rssi, true);
     // S-level marks and numbers
     for (int i = 0; i < 12; i++) {
-        color_t color = (i % 3 == 0) ? yellow : white;
-        color = (i > 9) ? red : color;
+        color_t color = (i % 3 == 0) ? colors->majorMark : white;
+        color = (i > 9) ? colors->overMark : color;
         point_t pixel_pos = start;
         pixel_pos.x += i * (width - 1) / 11;
         pixel_pos.y += height;
@@ -915,7 +1205,8 @@ void gfx_drawSmeterLevel(point_t start, uint16_t width, uint16_t height,
             gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "+%d", i);
         } else if (i == 11) {
             pixel_pos.x -= 10;
-            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, red, "+20");
+            gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, colors->overMark,
+                      "+20");
         } else
             gfx_print(pixel_pos, font, TEXT_ALIGN_LEFT, color, "%d", i);
         if (i == 10) {

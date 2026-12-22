@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -81,6 +81,43 @@ uint8_t rssiToSlevel(const rssi_t rssi)
 
     // For S1 - S9 use 6dB increase per S-Point
     return (uint8_t)(127 + rssi) / 6;
+}
+
+uint32_t dcsCodeWord(uint16_t code, bool inverted)
+{
+    uint32_t data = 0x800u | (code & 0x1ffu);
+    uint32_t word = data;
+
+    /* Golay(23,12) parity: generator 0xc75, reflected 0x8ea, bit by bit */
+    for (int i = 0; i < 12; i++) {
+        word <<= 1;
+        if (word & 0x1000u)
+            word ^= 0x08eau;
+    }
+
+    uint32_t cw = data | ((word & 0x0ffeu) << 11);
+    return inverted ? (cw ^ 0x7fffffu) : cw;
+}
+
+int dcsDecode(uint32_t cw, bool *inverted)
+{
+    for (int inv = 0; inv < 2; inv++) {
+        uint32_t w = (inv ? ~cw : cw) & 0x7fffffu;
+        for (int shift = 0; shift < 23; shift++) {
+            /* A codeword has the fixed bits 100 after its 9-bit code */
+            if (((w >> 9) & 0x7u) == 0x4u) {
+                for (int i = 0; i < DCS_CODE_NUM; i++) {
+                    if ((w & 0x1ffu) == dcs_code[i]
+                        && dcsCodeWord(dcs_code[i], false) == w) {
+                        *inverted = (inv != 0);
+                        return dcs_code[i];
+                    }
+                }
+            }
+            w = (w >> 1) | ((w & 1u) << 22);
+        }
+    }
+    return -1;
 }
 
 uint8_t ctcssFreqToIndex(const uint16_t freq)
