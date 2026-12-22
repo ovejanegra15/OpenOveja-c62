@@ -18,6 +18,9 @@
 #ifdef CONFIG_TETRA
 #include "protocols/TETRA/TetraStatus.h"
 #include "protocols/TETRA/TetraIds.h"
+#ifdef CONFIG_TETRA_CALLREC
+#include "protocols/TETRA/TetraCallRec.h"
+#endif
 #endif
 #ifdef CONFIG_DMR_RX
 #include "protocols/DMR/DmrStatus.h"
@@ -889,25 +892,7 @@ uint16_t _ui_callList(struct uiCall *out, uint16_t max)
     if (callsMode != OPMODE_TETRA)
         return _ui_callListOther(out, max);
 #endif
-    struct tetraStatus ts;
     uint16_t n = 0;
-
-    tetra_getStatus(&ts);
-    for (uint8_t i = 0; i < ts.recent.count && n < max; i++) {
-        const struct tetraCallEntry *e = &ts.recent.entry[i];
-        struct uiCall *c = &out[n++];
-        memset(c, 0, sizeof(*c));
-        c->mode = OPMODE_TETRA;
-        c->dst = e->dst;
-        c->src = e->src;
-        c->group = e->group;
-        c->encrypted = e->encrypted;
-        c->voice = e->voice;
-        c->recent = (int8_t)i;
-        c->tick = e->time;
-        c->first = e->first;
-        c->heard = e->heard;
-    }
 
 #ifdef CONFIG_TETRA_CALLREC
     uint16_t recent = n;

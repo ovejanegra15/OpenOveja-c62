@@ -52,6 +52,15 @@ typedef struct
     bool    showBatteryIcon;      // Battery display true: icon, false: percentage
     bool    gpsSetTime;           // Use GPS to ajust RTC time
     char    M17_meta_text[53];    // M17 Meta Text to send
+#ifdef CONFIG_DMR_RX
+    /* Zero means show all, as for the TETRA fields */
+    uint8_t dmrSlotFilter    : 2,  // DMR timeslot shown: 0 both, 1 or 2
+            _dmrReserved     : 6;
+    uint8_t dmrColourCode;        // DMR colour code shown: 0 any, else CC + 1
+#endif
+    uint8_t  dmrTxCc;             // Colour code sent + 1, 0 for CC1
+    uint32_t dmrTxTg;             // Talkgroup called, 0 the built-in one
+    uint32_t dmrTxId;             // This radio's ID, 0 the built-in one
     int16_t tetraAfcOffset;       // TETRA frequency correction learned, Hz
 }
 __attribute__((packed)) settings_t;
@@ -83,6 +92,13 @@ static const settings_t default_settings =
     false,                        // Update RTC with GPS
     "OpenOveja-c62",                    // Default M17 meta text
     0,                            // No TETRA frequency correction learned
+    0,                            // DMR slot filter: both
+    0,                            // DMR colour code: any
+    0,                            // DMR TX colour code: CC1
+    0,                            // DMR TX talkgroup: built-in
+    0,                            // DMR TX ID: built-in
 };
 
 #endif /* SETTINGS_H */
+
+

@@ -1,3 +1,4 @@
+#include "core/nvmem_device.h"
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
