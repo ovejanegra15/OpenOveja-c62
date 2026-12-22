@@ -1,4 +1,3 @@
-#include <stdint.h>
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  *
