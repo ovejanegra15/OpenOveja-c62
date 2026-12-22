@@ -71,6 +71,10 @@ target_compile_definitions(app
   PRIVATE
     CONFIG_NXDN_RX
     CONFIG_P25_RX
+    CONFIG_DMR_RX
+    CONFIG_DMR_VOICE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
     _GNU_SOURCE
     FONT_UBUNTU_REGULAR
     CODEC2_MODE_EN_DEFAULT=0
@@ -91,7 +95,11 @@ if(DEFINED M17_AES_KEY AND NOT "${M17_AES_KEY}" STREQUAL "")
   if(NOT "${M17_AES_KEY}" MATCHES "^[0-9a-fA-F]+$" OR NOT "${M17_AES_KEY}" MATCHES "^................................................................$")
     message(FATAL_ERROR "M17_AES_KEY must be exactly 64 hexadecimal digits (256 bits)")
   endif()
-  target_compile_definitions(app PRIVATE M17_AES_KEY_HEX="${M17_AES_KEY}")
+  target_compile_definitions(app PRIVATE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
+    CONFIG_DMR_RX
+    CONFIG_DMR_VOICE M17_AES_KEY_HEX="${M17_AES_KEY}")
   message(STATUS "M17: AES-256 encryption ENABLED")
 else()
   message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
@@ -190,6 +198,7 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
 
 
 

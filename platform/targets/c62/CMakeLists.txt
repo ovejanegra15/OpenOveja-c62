@@ -96,7 +96,7 @@ option(C62_NXDN_ROAM "NXDN roaming between control channels" ON)
 option(C62_DV "D-STAR and YSF receive modes" ON)
 option(C62_DV_TX "D-STAR and YSF transmit" OFF)
 option(C62_DMR_TX "DMR transmit test" OFF)
-option(C62_DMR_VOICE "DMR speech, with mbelib-neo" OFF)
+option(C62_DMR_VOICE "DMR speech, with mbelib-neo" ON)
 set(C62_DMR_TX_SRC 1 CACHE STRING "DMR transmit test: this radio")
 set(C62_DMR_TX_TG 1 CACHE STRING "DMR transmit test: talkgroup")
 
@@ -386,4 +386,5 @@ else()
 endif()
 
 message(STATUS "C62 DSP firmware: ${C62_DSP_FIRMWARE_OUT}, flash at 0x100000")
+
 
