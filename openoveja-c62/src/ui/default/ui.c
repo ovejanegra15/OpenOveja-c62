@@ -54,10 +54,6 @@
 #include "ui/ui_default.h"
 #include "core/messages.h"
 #include "core/notify_tone.h"
-#ifdef CONFIG_TETRA
-#include "core/tetra_scan.h"
-#include "protocols/TETRA/TetraStatus.h"
-#endif
 #include "protocols/M17/MessageSource.h"
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
@@ -322,15 +318,6 @@ static bool layout_ready = false;
 static bool redraw_needed = true;
 
 static bool standby = false;
-#ifdef CONFIG_TETRA
-/* ~600 bytes: kept in PSRAM like other large buffers, SRAM heap is tight.
- * PSRAM is not cleared at boot, ui_init() resets it. */
-#ifdef __ZEPHYR__
-static struct tetraScan tScan __attribute__((section(".psram_section")));
-#else
-static struct tetraScan tScan;
-#endif
-#endif
 // End of the "SMS received" notice, in ms ticks. Zero when it is not shown.
 static long long sms_notify_until = 0;
 // Start of the flashlight blinking for a new SMS, in ms ticks. Zero when idle.
@@ -1043,50 +1030,34 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
             }
             break;
         case 5:
-            // Cycle through radio modes: FM, M17, TETRA, DMR, NXDN, P25
-            #ifdef CONFIG_M17
-            if(state.channel.mode == OPMODE_FM)
-                state.channel.mode = OPMODE_M17;
-            #ifdef CONFIG_TETRA
-            else if(state.channel.mode == OPMODE_M17)
-                state.channel.mode = OPMODE_TETRA;
-            #endif
-            #ifdef CONFIG_DMR_RX
-            #ifdef CONFIG_TETRA
-            else if(state.channel.mode == OPMODE_TETRA)
-            #else
-            else if(state.channel.mode == OPMODE_M17)
-            #endif
-                state.channel.mode = OPMODE_DMR;
-            #endif
-            #ifdef CONFIG_NXDN_RX
-            #ifdef CONFIG_DMR_RX
-            else if(state.channel.mode == OPMODE_DMR)
-            #elif defined(CONFIG_TETRA)
-            else if(state.channel.mode == OPMODE_TETRA)
-            #else
-            else if(state.channel.mode == OPMODE_M17)
-            #endif
-                state.channel.mode = OPMODE_NXDN;
-            #endif
-            #ifdef CONFIG_P25_RX
-            #ifdef CONFIG_NXDN_RX
-            else if(state.channel.mode == OPMODE_NXDN)
-            #elif defined(CONFIG_DMR_RX)
-            else if(state.channel.mode == OPMODE_DMR)
-            #elif defined(CONFIG_TETRA)
-            else if(state.channel.mode == OPMODE_TETRA)
-            #else
-            else if(state.channel.mode == OPMODE_M17)
-            #endif
-                state.channel.mode = OPMODE_P25;
-            #endif
-            else //catch any invalid states so they don't get locked out
-            #endif
+        {
+            // Cycle through radio modes: FM, M17, TETRA, DMR
+            static const uint8_t modeCycle[] = {
+                OPMODE_FM,
+                #ifdef CONFIG_M17
+                OPMODE_M17,
+                #endif
+                #ifdef CONFIG_TETRA
+                OPMODE_TETRA,
+                #endif
+                #ifdef CONFIG_DMR_RX
+                OPMODE_DMR,
+                #endif
+            };
+            const size_t nModes = sizeof(modeCycle) / sizeof(modeCycle[0]);
+            size_t m = 0;
+            while((m < nModes) && (modeCycle[m] != state.channel.mode))
+                m++;
+
+            // Catch any invalid state so it doesn't get locked out: back to FM
+            if(m >= nModes)
                 state.channel.mode = OPMODE_FM;
+            else
+                state.channel.mode = modeCycle[(m + 1) % nModes];
             *sync_rtx = true;
             vp_announceRadioMode(state.channel.mode, queueFlags);
             break;
+        }
         case 6:
 
             switch(state.channel.power)
@@ -1375,9 +1346,6 @@ void ui_init()
 
     messages_init();
     messages_registerSource(&m17_sms_src);
-#ifdef CONFIG_TETRA
-    memset(&tScan, 0, sizeof(tScan));
-#endif
 }
 
 void ui_drawSplashScreen()
@@ -1470,215 +1438,6 @@ static enum vpGPSInfoFlags GetGPSDirectionOrSpeedChanged()
 }
 #endif // CONFIG_GPS
 
-#ifdef CONFIG_TETRA
-/*
- * TETRA scanner: F1 scans P1 (390-392 MHz), F2 scans P2 (420-423 MHz). It sweeps
- * the range, then verifies the signal peaks by waiting for TETRA synchronism,
- * and stops tuned to the cell it finds. See core/tetra_scan.c.
- */
-static long long tScanRedrawAt = 0;
-
-static void _ui_tetraScanTune(uint32_t freq, bool *sync_rtx)
-{
-    // Receive only: keep both frequencies equal so the channel stays valid
-    state.channel.rx_frequency = freq;
-    state.channel.tx_frequency = freq;
-    *sync_rtx = true;
-}
-
-/* Stop scanning or hunting; the radio stays tuned where it is. */
-static void _ui_tetraScanStop(void)
-{
-    tetraScan_stop(&tScan);
-    tetra_setFollowCalls(false);
-    redraw_needed = true;
-}
-
-/* Start hunting clear voice: range 1 = P1, 2 = P2, 0 = both. */
-static void _ui_tetraHuntStart(uint8_t range, bool *sync_rtx)
-{
-    uint32_t tune = 0;
-    tetra_setFollowCalls(true);
-    tetraScan_startHunt(&tScan, range, getTick(), &tune);
-    _ui_tetraScanTune(tune, sync_rtx);
-    redraw_needed = true;
-}
-
-static bool _ui_tetraScanKey(kbd_msg_t msg, bool *sync_rtx)
-{
-    bool active = (tScan.state != TETRA_SCAN_IDLE);
-
-    if (msg.long_press) {
-        // Long F1 or F2: hunt clear voice over both ranges
-        if (msg.keys & (KEY_F1 | KEY_F2)) {
-            _ui_tetraHuntStart(0, sync_rtx);
-            return true;
-        }
-        return false;
-    }
-
-    uint8_t range = 0;
-    if (msg.keys & KEY_F1)
-        range = 1;
-    else if (msg.keys & KEY_F2)
-        range = 2;
-
-    if (range != 0) {
-        // F1 hunts in P1, F2 in P2. The same key again stops it.
-        if (active && (tScan.huntRange == range))
-            _ui_tetraScanStop();
-        else
-            _ui_tetraHuntStart(range, sync_rtx);
-        return true;
-    }
-
-    if ((msg.keys & KEY_ESC) && active) {
-        _ui_tetraScanStop();        // stays tuned where it is
-        return true;
-    }
-
-    return false;
-}
-
-static void _ui_tetraScanTick(long long now, bool *sync_rtx)
-{
-    if (tScan.state == TETRA_SCAN_IDLE)
-        return;
-
-    // Leaving the TETRA main screen ends the scan
-    if ((state.channel.mode != OPMODE_TETRA) || (state.ui_screen != MAIN_VFO)) {
-        _ui_tetraScanStop();
-        return;
-    }
-
-    if (tScan.state != TETRA_SCAN_FOUND) {
-        // Static: this runs on the small UI thread stack
-        static struct tetraStatus ts;
-        tetra_getStatus(&ts);
-
-        struct tetraScanObs obs;
-        obs.now  = now;
-        obs.rssi = rtx_getRssi();
-        obs.sync = ts.sync;
-        obs.dmo  = ts.dmo;
-        obs.call       = ts.call;
-        obs.callEnc    = ts.callEncrypted;
-        obs.clearVoice = ts.clearVoice;
-        obs.following  = ts.following;
-        obs.followHz   = ts.followHz;
-        obs.talker     = ts.talker;
-        obs.callDst    = ts.callDst;
-        if (ts.dmo) {
-            obs.info = (ts.dmoMni != 0);
-            obs.mcc  = (uint16_t)(ts.dmoMni >> 14);
-            obs.mnc  = (uint16_t)(ts.dmoMni & 0x3FFF);
-            obs.cc   = 0;
-        } else {
-            obs.info = ts.cell;
-            obs.mcc  = ts.mcc;
-            obs.mnc  = ts.mnc;
-            obs.cc   = ts.colourCode;
-        }
-
-        uint32_t tune;
-        if (tetraScan_update(&tScan, &obs, &tune))
-            _ui_tetraScanTune(tune, sync_rtx);
-    }
-
-    // The screen does not need to follow every 25 ms step
-    if (now >= tScanRedrawAt) {
-        redraw_needed = true;
-        tScanRedrawAt = now + 200;
-    }
-}
-
-static void _ui_drawTetraScan(void)
-{
-    color_t black = {0, 0, 0, 255};
-    uint16_t boxW = CONFIG_SCREEN_WIDTH - 8;
-    uint16_t boxH = 88;
-    point_t  box  = {4, (CONFIG_SCREEN_HEIGHT - boxH) / 2};
-    point_t  l1 = {0, box.y + 6};
-    point_t  l2 = {0, box.y + 24};
-    point_t  l3 = {0, box.y + 48};
-    point_t  l4 = {0, box.y + 68};
-
-    gfx_drawRect(box, boxW, boxH, black, true);
-    gfx_drawRect(box, boxW, boxH, color_white, false);
-
-    uint32_t f = tScan.freq;
-    char freqStr[16];
-    sniprintf(freqStr, sizeof(freqStr), "%lu.%04lu MHz",
-              (unsigned long)(f / 1000000UL),
-              (unsigned long)((f % 1000000UL) / 100UL));
-
-    if (tScan.hunt && (tScan.state == TETRA_SCAN_LISTEN)) {
-        uint32_t lf = (tScan.followHz != 0) ? tScan.followHz : tScan.freq;
-        sniprintf(freqStr, sizeof(freqStr), "%lu.%04lu MHz",
-                  (unsigned long)(lf / 1000000UL),
-                  (unsigned long)((lf % 1000000UL) / 100UL));
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "VOZ CLARA");
-        gfx_print(l2, FONT_SIZE_10PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s",
-                  freqStr);
-        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "%lu -> %lu", (unsigned long)tScan.lastTalker,
-                  (unsigned long)tScan.lastDst);
-        gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "Claras:%lu  ESC parar", (unsigned long)tScan.voiceCalls);
-        return;
-    }
-
-    if (tScan.hunt && (tScan.state == TETRA_SCAN_HUNT)) {
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "%s",
-                  (tScan.huntRange == 0) ? "CAZA P1+P2" :
-                  (tScan.huntRange == 1) ? "CAZA P1" : "CAZA P2");
-        gfx_print(l2, FONT_SIZE_10PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s",
-                  freqStr);
-        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "Celda %u/%u  %ld dBm", (unsigned)(tScan.cur + 1),
-                  (unsigned)tScan.numHits, (long)tScan.rssi);
-        gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "Claras:%lu  ESC parar", (unsigned long)tScan.voiceCalls);
-        return;
-    }
-
-    if (tScan.state == TETRA_SCAN_FOUND) {
-        const struct tetraScanHit *h = &tScan.hits[tScan.numHits - 1];
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white, "%s",
-                  h->dmo ? "CANAL DMO" : "CELDA TETRA");
-        gfx_print(l2, FONT_SIZE_10PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s",
-                  freqStr);
-        if (h->info)
-            gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                      "MCC%u MNC%u CC%u", (unsigned)h->mcc, (unsigned)h->mnc,
-                      (unsigned)h->cc);
-        else
-            gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                      "Sincronizado");
-        gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "F1/F2 seguir  ESC fin");
-        return;
-    }
-
-    if (tScan.hunt)
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                  (tScan.range == 1) ? "CAZA: BARRIDO P1" : "CAZA: BARRIDO P2");
-    else
-        gfx_print(l1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                  (tScan.range == 1) ? "ESCANEO P1 390-392" : "ESCANEO P2 420-423");
-    gfx_print(l2, FONT_SIZE_10PT, TEXT_ALIGN_CENTER, yellow_fab413, "%s", freqStr);
-    if (tScan.verifying)
-        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "Verificando %d dBm", (int)tScan.rssi);
-    else
-        gfx_print(l3, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-                  "Barrido %u%%",
-                  (unsigned)((tScan.idx * 100U) / tScan.numSteps));
-    gfx_print(l4, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white,
-              "Celdas:%u  ESC parar", (unsigned)tScan.numHits);
-}
-#endif /* CONFIG_TETRA */
-
 void ui_updateFSM(bool *sync_rtx)
 {
     // Message inbox housekeeping: must run on every pass, also when there are
@@ -1686,9 +1445,6 @@ void ui_updateFSM(bool *sync_rtx)
     notify_poll();
     size_t arrived = messages_task(last_state.channel.mode);
     long long tickNow = getTick();
-#ifdef CONFIG_TETRA
-    _ui_tetraScanTick(tickNow, sync_rtx);
-#endif
 
     // Flashlight: three short blinks after a new SMS
     if(sms_flash_start != 0)
@@ -1841,13 +1597,6 @@ void ui_updateFSM(bool *sync_rtx)
 
                 if ((ui_state.input_locked == true) && (skipLock == false))
                     break;
-
-#ifdef CONFIG_TETRA
-                // TETRA scanner keys: F1 = P1, F2 = P2, ESC = stop
-                if ((state.channel.mode == OPMODE_TETRA) && !ui_state.edit_mode
-                    && _ui_tetraScanKey(msg, sync_rtx))
-                    break;
-#endif
 
                 if(ui_state.edit_mode)
                 {
@@ -3199,12 +2948,6 @@ bool ui_updateGUI()
         _ui_drawMacroMenu(&ui_state);
     }
 
-#ifdef CONFIG_TETRA
-    // TETRA scanner panel
-    if((tScan.state != TETRA_SCAN_IDLE) && (state.ui_screen == MAIN_VFO))
-        _ui_drawTetraScan();
-#endif
-
     // "SMS received" notice, on top of any screen
     if(sms_notify_until != 0)
     {
@@ -3252,4 +2995,3 @@ void ui_terminate()
 {
     messages_terminate();
 }
-

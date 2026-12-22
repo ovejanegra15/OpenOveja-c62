@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * SPDX-FileCopyrightText: Copyright 2010 DSD Author (interleave schedule)
  *
  * SPDX-License-Identifier: GPL-3.0-or-later AND ISC

@@ -15,25 +15,11 @@
 #include "core/utils.h"
 #include "ui/utils.h"
 #include "core/messages.h"
-#ifdef CONFIG_TETRA
-#include "protocols/TETRA/TetraStatus.h"
-#include "protocols/TETRA/TetraIds.h"
-#ifdef CONFIG_TETRA_CALLREC
-#include "protocols/TETRA/TetraCallRec.h"
-#endif
-#endif
 #ifdef CONFIG_DMR_RX
 #include "protocols/DMR/DmrStatus.h"
 #endif
-#ifdef CONFIG_NXDN_RX
-#include "protocols/NXDN/NxdnStatus.h"
-#endif
-#ifdef CONFIG_P25_RX
-#include "protocols/P25/P25Status.h"
-#endif
-#ifdef CONFIG_CHLIST
-#include "core/chlist.h"
-#endif
+#ifdef CONFIG_TETRA
+#include "protocols/TETRA/TetraStatus.h"
 
 /* An SDS text stays on the main screen this long */
 #define TETRA_SDS_SHOW_MS 30000
@@ -255,6 +241,106 @@ static void _ui_drawTetraLine1(ui_state_t *ui_state)
     const char *demod[] = { a, b, c, d };
     _ui_printFit(layout.line1_pos, layout.line1_font, pad, demod, 4);
 }
+#endif
+
+#ifdef CONFIG_DMR_RX
+/**
+ * Draw a symbol at the left of a line and centre a text on the line.
+ */
+static void _ui_dmrPrintWithSymbol(point_t pos, symbolSize_t symSize,
+                                   symbol_t symbol, fontSize_t font,
+                                   const char *text)
+{
+    gfx_drawSymbol(pos, symSize, TEXT_ALIGN_LEFT, color_white, symbol);
+    gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", text);
+}
+
+/**
+ * The DMR call to show, if any.
+ *
+ * @param ds: destination for the DMR status, static: the UI stack is small.
+ * @return the call to show, or NULL; points into ds.
+ */
+static const struct dmrStatusCall *_ui_dmrCall(struct dmrStatus *ds)
+{
+    dmr_getStatus(ds);
+    return dmr_shownCall(ds, getTick());
+}
+
+/**
+ * DMR receive: during a call the talking radio, the talkgroup or radio called
+ * and the timeslot, else what the receiver has locked to.
+ */
+static void _ui_drawDmrInfo(void)
+{
+    static struct dmrStatus ds;
+    const struct dmrStatusCall *sc = _ui_dmrCall(&ds);
+    char a[32], b[32];
+
+    if (sc != NULL) {
+        const struct dmrCall *c = &sc->call;
+
+        // Talking radio
+        if (c->ids)
+            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_dmrPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
+                               SYMBOL_CALL_MADE, layout.line1_font, a);
+
+        // Called talkgroup or radio
+        if (c->ids)
+            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
+                     (unsigned long) c->dst);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_dmrPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
+                               SYMBOL_CALL_RECEIVED, layout.line2_font, a);
+
+        // Timeslot and colour code
+        if (c->slot != 0)
+            snprintf(a, sizeof(a), "TS%u CC%u", (unsigned) c->slot,
+                     (unsigned) c->colourCode);
+        else
+            snprintf(a, sizeof(a), "Simplex CC%u", (unsigned) c->colourCode);
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", a);
+
+        // Encrypted, the talker alias, or the call's state
+        if (c->encrypted) {
+            _ui_dmrPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
+                                   SYMBOL_LOCK, layout.line4_font, "encrypted");
+        } else if (c->slot <= 2 && ds.alias[c->slot][0] != '\0') {
+            snprintf(b, sizeof(b), "%.20s", ds.alias[c->slot]);
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s", b);
+        } else {
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s", sc->active ? "voice" : "ended");
+        }
+        return;
+    }
+
+    if (!ds.locked) {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "D searching");
+        return;
+    }
+
+    // Locked to a signal, no call
+    const char *who = (ds.sync == DMR_SYNC_BS)    ? "repeater" :
+                      (ds.sync == DMR_SYNC_MS)    ? "mobile" :
+                      (ds.sync == DMR_SYNC_TDMA1) ? "direct TS1" :
+                      (ds.sync == DMR_SYNC_TDMA2) ? "direct TS2" :
+                                                    "signal";
+    if (ds.ccKnown)
+        snprintf(a, sizeof(a), "D %s CC%u", who, (unsigned) ds.colourCode);
+    else
+        snprintf(a, sizeof(a), "D %s", who);
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", a);
+}
+#endif
 
 /**
  * Check whether the current mode shows a call instead of the frequency.
@@ -271,6 +357,12 @@ static bool _ui_callShown(void)
         struct tetraStatus ts;
         tetra_getStatus(&ts);
         return _ui_tetraCallShown(&ts);
+    }
+#endif
+#ifdef CONFIG_DMR_RX
+    if (last_state.channel.mode == OPMODE_DMR) {
+        static struct dmrStatus ds;
+        return _ui_dmrCall(&ds) != NULL;
     }
 #endif
     return false;
@@ -398,9 +490,14 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
             break;
 
         case OPMODE_DMR:
+            #ifdef CONFIG_DMR_RX
+            (void) ui_state;
+            _ui_drawDmrInfo();
+            #else
             // Print talkgroup
             gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
                     color_white, "DMR TG%s", "");
+            #endif
             break;
 
         #ifdef CONFIG_M17
@@ -691,349 +788,3 @@ void _ui_drawMainMEM(ui_state_t* ui_state)
 }
 
 
-
-/*
- * Calls heard and saved, as one list (_ui_callList()).
- * Ported from Super62.
- */
-#ifdef CONFIG_UI_CALLS_SECTION
-static struct uiCall callList[UI_CALLS_MAX]
-    __attribute__((section(CONFIG_UI_CALLS_SECTION)));
-#else
-static struct uiCall callList[UI_CALLS_MAX];
-#endif
-
-/* The mode whose calls are listed */
-static uint8_t callsMode = OPMODE_TETRA;
-
-void _ui_callListMode(uint8_t mode)
-{
-    callsMode = mode;
-}
-
-uint8_t _ui_callListModeGet(void)
-{
-    return callsMode;
-}
-
-#ifdef CONFIG_TETRA_CALLREC
-/** The saved calls of a mode other than TETRA, newest first */
-static uint16_t _ui_callListOther(struct uiCall *out, uint16_t max)
-{
-    uint16_t n = 0;
-    uint16_t count = callStore_count();
-    for (uint16_t k = 0; k < count && n < max; k++) {
-        struct callStoreInfo ci;
-        if (!callStore_info(k, &ci))
-            break;
-        if (callStore_mode(&ci) != callsMode)
-            continue;
-        struct uiCall *c = &out[n++];
-        memset(c, 0, sizeof(*c));
-        c->mode = callsMode;
-        c->dst = ci.dst;
-        c->src = ci.talkers[0];
-        if (callsMode == OPMODE_M17) {
-            c->dstHi = ci.la;
-            c->srcHi = (uint16_t)ci.talkers[1];
-        }
-        c->group = (ci.flags & CALLSTORE_GROUP) != 0;
-        c->voice = true;
-        c->recent = -1;
-        long long tick = 0;
-        c->tick = tetraCallRec_heardAt(ci.seq, &tick) ? tick : 0;
-        c->saved = true;
-        c->seq = ci.seq;
-        c->frames = ci.frames;
-        c->year = ci.year;
-        c->day = ci.dayOfYear;
-        c->sec = ci.secOfDay;
-        c->hz = ci.hz;
-        memcpy(c->channel, ci.channel, sizeof(c->channel));
-    }
-    return n;
-}
-#endif
-
-/** An M17 callsign from its base 40 code; "ALL" for none */
-static void _ui_m17Callsign(char *buf, size_t len, uint64_t code)
-{
-    static const char alphabet[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
-    size_t i = 0;
-    if (code == 0 || code >= 0xEE6B28000000ull) {
-        snprintf(buf, len, "ALL");
-        return;
-    }
-    while (code > 0 && i + 1 < len) {
-        buf[i++] = alphabet[code % 40];
-        code /= 40;
-    }
-    buf[i] = '\0';
-}
-
-/**
- * Name of a talkgroup or radio from the built-in list, or its number.
- */
-static void _ui_tetraSsiName(char *buf, size_t len, uint32_t ssi, bool group)
-{
-    if (!tetraIds_nameOf(ssi, buf, len))
-        snprintf(buf, len, "%s%lu", group ? "G " : "", (unsigned long)ssi);
-}
-
-/**
- * A party of a call as shown, by its mode: the called one (dst) or the one
- * who talked. TETRA and DMR by name from the channel list, M17 by callsign,
- * FM by channel name or frequency.
- */
-static void _ui_callParty(char *buf, size_t len, const struct uiCall *c,
-                          bool dst)
-{
-    uint32_t id = dst ? c->dst : c->src;
-    switch (c->mode) {
-        case OPMODE_FM:
-            buf[0] = '\0';
-            if (!dst || id == 0)
-                return;
-#ifdef CONFIG_CHLIST
-            for (size_t i = 0; i < chlist_channelCount(); i++) {
-                struct chlistChannel ch;
-                if (chlist_channel(i, &ch) && ch.mode == OPMODE_FM
-                    && ch.rxHz == id) {
-                    snprintf(buf, len, "%s", ch.name);
-                    return;
-                }
-            }
-#endif
-            snprintf(buf, len, "%lu.%05lu", (unsigned long)(id / 1000000),
-                     (unsigned long)(id % 1000000 / 10));
-            return;
-        case OPMODE_M17:
-            _ui_m17Callsign(buf, len,
-                            id | ((uint64_t)(dst ? c->dstHi : c->srcHi)
-                                  << 32));
-            return;
-        case OPMODE_DMR:
-        case OPMODE_NXDN: {
-#ifdef CONFIG_CHLIST
-            const char *name = chlist_dmrName(id);
-            if (c->mode == OPMODE_DMR && name != NULL) {
-                snprintf(buf, len, "%s", name);
-                return;
-            }
-#endif
-            snprintf(buf, len, "%s%lu", (dst && c->group) ? "TG " : "",
-                     (unsigned long)id);
-            return;
-        }
-#ifdef CONFIG_P25_RX
-        case OPMODE_P25: {
-#ifdef CONFIG_CHLIST
-            const char *name = NULL;
-            if (dst && c->group && chlist_p25Talkgroup(id, &name, NULL, NULL,
-                                                       NULL)) {
-                snprintf(buf, len, "%s", name);
-                return;
-            }
-#endif
-            snprintf(buf, len, "%s%lu", (dst && c->group) ? "TG " : "",
-                     (unsigned long)id);
-            return;
-        }
-#endif
-        default:
-            _ui_tetraSsiName(buf, len, id, dst && c->group);
-            return;
-    }
-}
-
-/** The mode of a calls list, as shown */
-static const char *_ui_callModeName(uint8_t mode)
-{
-    switch (mode) {
-        case OPMODE_FM:
-            return "FM";
-        case OPMODE_DMR:
-            return "DMR";
-        case OPMODE_M17:
-            return "M17";
-        case OPMODE_NXDN:
-            return "NXDN";
-        case OPMODE_P25:
-            return "P25";
-        default:
-            return "TETRA";
-    }
-}
-
-/** A mode's letter, for the footer when its name does not fit */
-static const char *_ui_callModeShort(uint8_t mode)
-{
-    switch (mode) {
-        case OPMODE_FM:
-            return "FM";
-        case OPMODE_DMR:
-            return "D";
-        case OPMODE_M17:
-            return "M";
-        case OPMODE_NXDN:
-            return "N";
-        case OPMODE_P25:
-            return "P";
-        default:
-            return "T";
-    }
-}
-
-uint16_t _ui_callList(struct uiCall *out, uint16_t max)
-{
-    if (callsMode == OPMODE_NONE)
-        return 0;
-#ifdef CONFIG_TETRA_CALLREC
-    if (callsMode != OPMODE_TETRA)
-        return _ui_callListOther(out, max);
-#endif
-    uint16_t n = 0;
-
-#ifdef CONFIG_TETRA_CALLREC
-    uint16_t recent = n;
-    uint16_t count = callStore_count();
-    for (uint16_t k = 0; k < count && n < max; k++) {
-        struct callStoreInfo ci;
-        if (!callStore_info(k, &ci))
-            break;
-        if (callStore_mode(&ci) != OPMODE_TETRA)
-            continue;
-
-        long long tick = 0;
-        bool heard = tetraCallRec_heardAt(ci.seq, &tick);
-        struct uiCall *c = NULL;
-        for (uint16_t r = 0; heard && r < recent && c == NULL; r++) {
-            struct uiCall *m = &out[r];
-            if (!m->saved && m->dst == ci.dst && tick >= m->first - 5000
-                && tick <= m->tick + 5000)
-                c = m;
-        }
-        if (c == NULL) {
-            c = &out[n++];
-            memset(c, 0, sizeof(*c));
-            c->mode = OPMODE_TETRA;
-            c->dst = ci.dst;
-            c->group = (ci.flags & CALLSTORE_GROUP) != 0;
-            c->voice = true;
-            c->recent = -1;
-            c->tick = heard ? tick : 0;
-        }
-        if (c->src == 0)
-            c->src = ci.talkers[0];
-        c->saved = true;
-        c->seq = ci.seq;
-        c->frames = ci.frames;
-        c->year = ci.year;
-        c->day = ci.dayOfYear;
-        c->sec = ci.secOfDay;
-        c->hz = ci.hz;
-        memcpy(c->channel, ci.channel, sizeof(c->channel));
-    }
-#endif
-
-    for (uint16_t i = 1; i < n; i++) {
-        struct uiCall t = out[i];
-        uint16_t j = i;
-        while (j > 0 && out[j - 1].tick < t.tick) {
-            out[j] = out[j - 1];
-            j--;
-        }
-        out[j] = t;
-    }
-    return n;
-}
-
-bool _ui_callAt(uint16_t n, struct uiCall *out)
-{
-    uint16_t count = _ui_callList(callList, UI_CALLS_MAX);
-    if (n >= count)
-        return false;
-    *out = callList[n];
-    return true;
-}
-
-uint16_t _ui_callCount(void)
-{
-    return _ui_callList(callList, UI_CALLS_MAX);
-}
-
-static struct {
-    bool valid;
-    uint16_t row;
-    uint8_t mode;
-    bool saved;
-    uint32_t seq;
-    uint32_t dst;
-    long long first;
-} callSel;
-
-static bool _ui_callIsSelected(const struct uiCall *c)
-{
-    if (c->mode != callSel.mode)
-        return false;
-    if (callSel.saved && c->saved)
-        return c->seq == callSel.seq;
-    return callSel.first != 0 && c->first == callSel.first
-           && c->dst == callSel.dst;
-}
-
-void _ui_callForget(void)
-{
-    callSel.valid = false;
-}
-
-uint16_t _ui_callTrack(ui_state_t *ui_state)
-{
-    uint16_t count = _ui_callList(callList, UI_CALLS_MAX);
-    uint16_t sel = ui_state->menu_selected;
-
-    if (callSel.valid && sel == callSel.row) {
-        for (uint16_t i = 0; i < count; i++) {
-            if (_ui_callIsSelected(&callList[i])) {
-                sel = i;
-                break;
-            }
-        }
-    }
-    if (count > 0 && sel >= count)
-        sel = count - 1;
-    ui_state->menu_selected = sel;
-
-    callSel.valid = sel < count;
-    if (callSel.valid) {
-        const struct uiCall *c = &callList[sel];
-        callSel.row = sel;
-        callSel.mode = c->mode;
-        callSel.saved = c->saved;
-        callSel.seq = c->seq;
-        callSel.dst = c->dst;
-        callSel.first = c->first;
-    }
-    return count;
-}
-
-bool _ui_heldText(char *buf, size_t len)
-{
-    uint32_t held = 0;
-    switch (last_state.channel.mode) {
-#ifdef CONFIG_DMR_RX
-        case OPMODE_DMR: held = dmrStatus_hold(); break;
-#endif
-#ifdef CONFIG_NXDN_RX
-        case OPMODE_NXDN: held = nxdnStatus_hold(); break;
-#endif
-#ifdef CONFIG_P25_RX
-        case OPMODE_P25: held = p25Status_hold(); break;
-#endif
-        default: break;
-    }
-    if (held == 0)
-        return false;
-    snprintf(buf, len, "Hold %lu", (unsigned long)held);
-    return true;
-}

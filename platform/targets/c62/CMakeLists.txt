@@ -83,23 +83,6 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 option(C62_DMR "DMR receive mode" ON)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
-# --- Protocolos añadidos desde Super62 (DMR TX/VOICE, NXDN, P25, DV, D-STAR, YSF) ---
-option(C62_NXDN "NXDN receive mode" ON)
-option(C62_NXDN_TX "NXDN transmit test" OFF)
-option(C62_P25 "P25 Phase 1 receive mode" ON)
-option(C62_P25_TX "P25 transmit test" OFF)
-set(C62_P25_TX_TG 1 CACHE STRING "P25 transmit test: talkgroup")
-set(C62_P25_TX_SRC 1 CACHE STRING "P25 transmit test: this radio")
-set(C62_P25_TX_NAC 0x293 CACHE STRING "P25 transmit test: NAC")
-option(C62_P25_ROAM "P25 roaming between control channels" ON)
-option(C62_NXDN_ROAM "NXDN roaming between control channels" ON)
-option(C62_DV "D-STAR and YSF receive modes" ON)
-option(C62_DV_TX "D-STAR and YSF transmit" OFF)
-option(C62_DMR_TX "DMR transmit test" OFF)
-option(C62_DMR_VOICE "DMR speech, with mbelib-neo" ON)
-set(C62_DMR_TX_SRC 1 CACHE STRING "DMR transmit test: this radio")
-set(C62_DMR_TX_TG 1 CACHE STRING "DMR transmit test: talkgroup")
-
 if(C62_WIDE_RX)
   target_compile_definitions(app PRIVATE C62_WIDE_RX)
 endif()
@@ -186,138 +169,12 @@ if(C62_DMR)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
-    set(C62_MBELIB_NEO ${OPENRTX_ROOT}/lib/mbelib-neo)
-  if(EXISTS ${C62_MBELIB_NEO}/include/mbelib-neo/mbelib.h)
-    file(GLOB C62_MBELIB_SOURCES
-      ${C62_MBELIB_NEO}/openrtx_alloc.c
-      ${C62_MBELIB_NEO}/src/core/*.c
-      ${C62_MBELIB_NEO}/src/ecc/*.c
-      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2450.c
-      ${C62_MBELIB_NEO}/src/ambe/ambe3600x2400.c
-      ${C62_MBELIB_NEO}/src/ambe/ambe_common.c
-      ${C62_MBELIB_NEO}/src/imbe/*.c
-      ${C62_MBELIB_NEO}/pffft/src/pffft.c
-      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
-    )
-    list(FILTER C62_MBELIB_SOURCES EXCLUDE REGEX ".*_enc\\.c$")
-    target_sources(app PRIVATE ${C62_MBELIB_SOURCES})
-    set_source_files_properties(${C62_MBELIB_SOURCES} PROPERTIES
-      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h;-include;${C62_MBELIB_NEO}/openrtx_float.h;-fsingle-precision-constant"
-    )
-    set_source_files_properties(
-      ${C62_MBELIB_NEO}/openrtx_alloc.c
-      ${C62_MBELIB_NEO}/pffft/src/pffft.c
-      ${C62_MBELIB_NEO}/pffft/src/pffft_common.c
-      PROPERTIES
-      COMPILE_OPTIONS "-include;${C62_MBELIB_NEO}/openrtx_alloc.h"
-    )
-    target_include_directories(app PRIVATE
-      ${C62_MBELIB_NEO}/include
-      ${C62_MBELIB_NEO}/pffft/include
-      ${C62_MBELIB_NEO}/pffft/include/pffft
-      ${C62_MBELIB_NEO}/src/internal
-    )
-    target_compile_definitions(app PRIVATE CONFIG_DMR_RX CONFIG_DMR_VOICE MBE_OPENRTX)
-  else()
-    target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
-  endif()
+  target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
 endif()
-
-# --- Protocolos añadidos desde Super62: NXDN, P25, DV, D-STAR, YSF, DMR TX ---
-if(C62_NXDN)
-  target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCoding.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnLink.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnStatus.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTrunk.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_NXDN.cpp)
-  zephyr_compile_definitions(CONFIG_NXDN_RX)
-  if(C62_NXDN_ROAM)
-    target_compile_definitions(app PRIVATE CONFIG_NXDN_ROAM)
-  endif()
-endif()
-
-if(C62_P25)
-  target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Coding.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Demod.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Link.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
-  zephyr_compile_definitions(CONFIG_P25_RX)
-  if(C62_P25_ROAM)
-    target_compile_definitions(app PRIVATE CONFIG_P25_ROAM)
-  endif()
-endif()
-
-if(C62_DV)
-  target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/conv.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DSTAR/DstarRx.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/YSF/YsfDemod.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/YSF/YsfLink.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DV/DvStatus.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DV.cpp)
-  target_compile_definitions(app PRIVATE CONFIG_DSTAR CONFIG_YSF)
-endif()
-
-if(C62_DMR_TX)
-  target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTx.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrMod.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTxVoice.c)
-  if(C62_NXDN AND C62_NXDN_TX)
-    target_sources(app PRIVATE
-      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTx.c)
-    target_compile_definitions(app PRIVATE CONFIG_NXDN_TX)
-  endif()
-  if(C62_DV AND C62_DV_TX)
-    target_sources(app PRIVATE
-      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DV/DvTx.c)
-    target_compile_definitions(app PRIVATE CONFIG_DV_TX)
-  endif()
-  if(C62_P25 AND C62_P25_TX)
-    target_sources(app PRIVATE
-      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Mod.c
-      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Tx.c)
-    target_compile_definitions(app PRIVATE CONFIG_P25_TX
-      C62_P25_TX_TG=${C62_P25_TX_TG} C62_P25_TX_SRC=${C62_P25_TX_SRC}
-      C62_P25_TX_NAC=${C62_P25_TX_NAC})
-  endif()
-  target_compile_definitions(app PRIVATE CONFIG_DMR_TX
-    C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG})
-endif()
-
-
-# C62_KEYS: a plain-text descrambler keyring (core/keyring.h), compiled into
-# the firmware and loaded when a digital mode starts. Personal and local, like
-# the channel list; unset means an empty keyring (every call passes through).
-if(C62_KEYS)
-  get_filename_component(C62_KEYS_FILE ${C62_KEYS} ABSOLUTE
-                         BASE_DIR ${OPENRTX_ROOT})
-  if(NOT EXISTS ${C62_KEYS_FILE})
-    message(FATAL_ERROR "C62_KEYS: ${C62_KEYS_FILE} not found")
-  endif()
-  file(READ ${C62_KEYS_FILE} C62_KEYS_CONTENT)
-else()
-  set(C62_KEYS_CONTENT "")
-endif()
-configure_file(${OPENRTX_ROOT}/platform/targets/c62/c62_keys_gen.cpp.in
-               ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp @ONLY)
-target_sources(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/c62_keys_gen.cpp)
-
-target_compile_definitions(app PRIVATE CONFIG_CHLIST)
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
-               "NXDN ${C62_NXDN}, P25 ${C62_P25}, DV ${C62_DV}, "
-               "DMR TX ${C62_DMR_TX}, DMR VOICE ${C62_DMR_VOICE}, "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "
@@ -330,7 +187,6 @@ zephyr_linker_sources(DATA_SECTIONS lsf_service.ld)
 target_include_directories(app
   PRIVATE
     ${OPENRTX_ROOT}/platform/targets/c62
-    ${OPENRTX_ROOT}/openoveja-c62/include
 )
 
 target_compile_definitions(app PRIVATE PLATFORM_C62)
@@ -386,5 +242,3 @@ else()
 endif()
 
 message(STATUS "C62 DSP firmware: ${C62_DSP_FIRMWARE_OUT}, flash at 0x100000")
-
-

@@ -1,10 +1,11 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "protocols/DMR/DmrSpeech.h"
+#include <string.h>
 
 #ifdef CONFIG_DMR_VOICE
 

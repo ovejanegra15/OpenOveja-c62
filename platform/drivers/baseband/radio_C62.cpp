@@ -149,9 +149,7 @@ static uint16_t fmFields[ARRAY_SIZE(m17Fields)];
 static bool flatMode(enum opmode mode)
 {
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
-        || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
-        || (mode == OPMODE_P25) || (mode == OPMODE_DSTAR)
-        || (mode == OPMODE_YSF);
+        || (mode == OPMODE_DMR);
 }
 
 /**
@@ -431,4 +429,3 @@ void radio_setRxOffset(int32_t hz)
     c62_setRxOffset(hz);
 }
 #endif
-
