@@ -377,6 +377,7 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                  * scrambler). Descramble with the channel's DMR key, else the keyring's (id 0:
                  * Basic Privacy has no key ID over the air). FID is Motorola
                  * (0x10), as an R7 sends on simplex, but not required. An absent key leaves the call silent */
+#ifdef CONFIG_CHLIST
                 int ch = chlist_find(state.channel.name,
                                      sizeof(state.channel.name), OPMODE_DMR);
                 const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR,
@@ -384,6 +385,7 @@ static void onEvent(void *user, const struct dmrEvent *ev)
                 if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP)
                     dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
                                       ev->u.voice.soft, e->key[0]);
+#endif
             }
             break;
         }
@@ -435,7 +437,7 @@ void OpMode_DMR::enable()
 
     if (!initialised) {
         dmrLink_init(&receiver, onEvent, NULL);
-#ifdef PLATFORM_C62
+#if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
         keyring_loadText(c62KeysText);
 #endif
         initialised = true;
@@ -645,11 +647,13 @@ static bool txBegin(const rtxStatus_t *rtx)
      * with: a scrambler, sent with no PI header */
     txBp = 0;
     if (!txEncrypted) {
+#ifdef CONFIG_CHLIST
         int ch = chlist_find(state.channel.name, sizeof(state.channel.name),
                              OPMODE_DMR);
         const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
         if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP && e->key[0] != 0)
             txBp = e->key[0];
+#endif
     }
     txCall.privacy = txEncrypted || (txBp != 0);
     txCall.basic = !txEncrypted && (txBp != 0);
