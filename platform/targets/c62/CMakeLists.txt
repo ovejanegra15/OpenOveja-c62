@@ -81,6 +81,14 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 #   DmrLink.h), the talker alias, the colour code. Receive only: the radio
 #   never transmits in this mode. The speech is not played yet.
 option(C62_DMR "DMR receive mode" ON)
+# C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
+#   Receive only. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
+option(C62_NXDN "NXDN receive mode" ON)
+option(C62_P25 "P25 receive mode" ON)
+# C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
+#   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
+#   OFF until the build without it has been measured. -DC62_DMR_VOICE=ON.
+option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" OFF)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
@@ -159,22 +167,107 @@ if(C62_TETRA)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
 endif()
 
+if(C62_DMR OR C62_NXDN OR C62_P25)
+  # The three digital modes share DMR's speech glue (DmrSpeech.c: a silent
+  # stub without C62_DMR_VOICE) and the receiver's state in PSRAM
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c)
+endif()
 if(C62_DMR)
   target_sources(app PRIVATE
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrDemod.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrAlias.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrLink.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrStatus.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
 endif()
+if(C62_NXDN)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCoding.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnLink.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnStatus.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTrunk.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_NXDN.cpp)
+  target_compile_definitions(app PRIVATE CONFIG_NXDN_RX)
+endif()
+if(C62_P25)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Coding.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Demod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Link.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
+  target_compile_definitions(app PRIVATE CONFIG_P25_RX)
+endif()
+if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
+  # mbelib-neo's AMBE+2 and IMBE decoders and the FFT they use
+  # (lib/mbelib-neo/README.OpenRTX): its allocations in PSRAM
+  set(MBELIB_NEO ${OPENRTX_ROOT}/lib/mbelib-neo)
+  set(MBELIB_SOURCES
+      ${MBELIB_NEO}/src/core/mbelib.c
+      ${MBELIB_NEO}/src/core/mbe_voiced.c
+      ${MBELIB_NEO}/src/core/mbe_pcm_convert.c
+      ${MBELIB_NEO}/src/core/mbe_adaptive.c
+      ${MBELIB_NEO}/src/core/mbe_subframe.c
+      ${MBELIB_NEO}/src/core/mbe_unvoiced_fft.c
+      ${MBELIB_NEO}/src/core/mbe_cpu.c
+      ${MBELIB_NEO}/src/ambe/ambe3600x2450.c
+      ${MBELIB_NEO}/src/ambe/ambe3600x2400.c
+      ${MBELIB_NEO}/src/ambe/ambe_common.c
+      ${MBELIB_NEO}/src/ecc/ecc.c
+      ${MBELIB_NEO}/src/ecc/ecc_const.c
+      ${MBELIB_NEO}/src/ecc/ecc_soft.c
+      ${MBELIB_NEO}/src/ecc/ecc_soft_search.c
+      ${MBELIB_NEO}/src/imbe/imbe7200x4400.c
+      ${MBELIB_NEO}/pffft/src/pffft.c
+      ${MBELIB_NEO}/pffft/src/pffft_common.c
+      ${MBELIB_NEO}/openrtx_alloc.c)
+  # Single precision (openrtx_float.h): doubles ran in software on the
+  # single-precision FPU. Not PFFFT and the allocator, which need doubles
+  set(MBELIB_DOUBLE_SOURCES
+      ${MBELIB_NEO}/pffft/src/pffft.c
+      ${MBELIB_NEO}/pffft/src/pffft_common.c
+      ${MBELIB_NEO}/openrtx_alloc.c)
+  set(MBELIB_FLOAT_SOURCES ${MBELIB_SOURCES})
+  list(REMOVE_ITEM MBELIB_FLOAT_SOURCES ${MBELIB_DOUBLE_SOURCES})
+  set_source_files_properties(${MBELIB_FLOAT_SOURCES} PROPERTIES
+    COMPILE_OPTIONS
+      "-include;${MBELIB_NEO}/openrtx_float.h;-fsingle-precision-constant")
+  # A library of its own, so that its options apply to its sources only,
+  # with the Zephyr compiler flags, as libtetra
+  add_library(mbelib_neo STATIC ${MBELIB_SOURCES})
+  target_compile_options(mbelib_neo PRIVATE
+    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_COMPILE_OPTIONS>
+    -O2 -w -include ${MBELIB_NEO}/openrtx_alloc.h
+    -ffp-contract=fast -fno-math-errno)
+  target_compile_definitions(mbelib_neo PRIVATE
+    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_COMPILE_DEFINITIONS>
+    MBE_OPENRTX MBE_STATIC PFFFT_STATIC_DEFINE PFFFT_SIMD_DISABLE=1)
+  target_include_directories(mbelib_neo PRIVATE
+    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_INCLUDE_DIRECTORIES>
+    ${MBELIB_NEO}/include
+    ${MBELIB_NEO}/src/internal
+    ${MBELIB_NEO}/pffft/include
+    ${MBELIB_NEO}/pffft/include/pffft
+    ${MBELIB_NEO}/pffft/src)
+  target_include_directories(mbelib_neo SYSTEM PRIVATE
+    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
+  target_link_libraries(app PRIVATE mbelib_neo)
+  target_include_directories(app PRIVATE ${MBELIB_NEO}/include)
+  target_compile_definitions(app PRIVATE MBE_STATIC CONFIG_DMR_VOICE)
+endif()
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
+               "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "

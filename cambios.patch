@@ -1,0 +1,612 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-12-23 19:17:40.773012475 +0000
++++ b/CMakeLists.txt	2026-12-23 19:18:11.066260154 +0000
+@@ -3,8 +3,6 @@
+ # SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ cmake_minimum_required(VERSION 3.20.0)
+-add_compile_definitions(CONFIG_NXDN_RX CONFIG_P25_RX CONFIG_DMR_RX CONFIG_DMR_VOICE)
+-add_compile_definitions(CONFIG_CHLIST)
+ 
+ #
+ # Zephyr build system imposes to have a fixed folder structure for the target-specific
+@@ -70,12 +68,6 @@
+ 
+ target_compile_definitions(app
+   PRIVATE
+-    CONFIG_NXDN_RX
+-    CONFIG_P25_RX
+-    CONFIG_DMR_RX
+-    CONFIG_DMR_VOICE
+-    CONFIG_NXDN_RX
+-    CONFIG_P25_RX
+     _GNU_SOURCE
+     FONT_UBUNTU_REGULAR
+     CODEC2_MODE_EN_DEFAULT=0
+@@ -97,10 +89,7 @@
+     message(FATAL_ERROR "M17_AES_KEY must be exactly 64 hexadecimal digits (256 bits)")
+   endif()
+   target_compile_definitions(app PRIVATE
+-    CONFIG_NXDN_RX
+-    CONFIG_P25_RX
+-    CONFIG_DMR_RX
+-    CONFIG_DMR_VOICE M17_AES_KEY_HEX="${M17_AES_KEY}")
++    M17_AES_KEY_HEX="${M17_AES_KEY}")
+   message(STATUS "M17: AES-256 encryption ENABLED")
+ else()
+   message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
+diff -ruN a/openoveja-c62/include/core/settings.h b/openoveja-c62/include/core/settings.h
+--- a/openoveja-c62/include/core/settings.h	2026-12-23 19:17:40.780089524 +0000
++++ b/openoveja-c62/include/core/settings.h	2026-12-23 19:19:19.925018591 +0000
+@@ -92,13 +92,15 @@
+     false,                        // Update RTC with GPS
+     "OpenOveja-c62",                    // Default M17 meta text
+     0,                            // No TETRA frequency correction learned
++#ifdef CONFIG_DMR_RX
+     0,                            // DMR slot filter: both
+     0,                            // DMR colour code: any
++#endif
+     0,                            // DMR TX colour code: CC1
+     0,                            // DMR TX talkgroup: built-in
+     0,                            // DMR TX ID: built-in
+ };
+ 
+ #endif /* SETTINGS_H */
+-
+-
++
++
+diff -ruN a/openoveja-c62/src/rtx/OpMode_NXDN.cpp b/openoveja-c62/src/rtx/OpMode_NXDN.cpp
+--- a/openoveja-c62/src/rtx/OpMode_NXDN.cpp	2026-12-23 19:17:40.784381990 +0000
++++ b/openoveja-c62/src/rtx/OpMode_NXDN.cpp	2026-12-23 19:19:47.337257268 +0000
+@@ -391,6 +391,7 @@
+             break;
+         case NXDN_EV_VOICE:
+             if (ev->u.voice.cipher == NXDN_CIPHER_SCRAMBLER) {
++#ifdef CONFIG_CHLIST
+                 /* Scrambler (not encryption): descramble with the channel's
+                  * key or the keyring's, or play unmodified if the key ID is unknown */
+                 int ch = chlist_find(state.channel.name,
+@@ -415,6 +416,11 @@
+                     dmrSpeech_frames(ev->u.voice.bits, ev->u.voice.soft,
+                                      ev->u.voice.frames);
+                 }
++#else
++                /* No keyring: a scrambled call is played as it is */
++                dmrSpeech_frames(ev->u.voice.bits, ev->u.voice.soft,
++                                 ev->u.voice.frames);
++#endif
+                 break;
+             }
+             /* DES or AES encryption would be noise: not played */
+@@ -843,7 +849,7 @@
+ 
+     if (!initialised) {
+         nxdnLink_init(&receiver, onEvent, NULL);
+-#ifdef PLATFORM_C62
++#if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
+         keyring_loadText(c62KeysText);
+ #endif
+         initialised = true;
+@@ -1113,6 +1119,7 @@
+ 
+     bool trying = trunk.away && trunk.hunting;
+     uint32_t was = freq;
++    (void) was;
+     enum nxdnTrunkAction a = nxdnTrunk_tick(&trunk, now);
+     if (a != NXDN_TRUNK_STAY) {
+         if (trying && trunk.away)
+diff -ruN a/openoveja-c62/src/rtx/rtx.cpp b/openoveja-c62/src/rtx/rtx.cpp
+--- a/openoveja-c62/src/rtx/rtx.cpp	2026-12-23 19:17:40.784440817 +0000
++++ b/openoveja-c62/src/rtx/rtx.cpp	2026-12-23 19:18:11.067680523 +0000
+@@ -16,6 +16,12 @@
+ #ifdef CONFIG_DMR_RX
+ #include "rtx/OpMode_DMR.hpp"
+ #endif
++#ifdef CONFIG_NXDN_RX
++#include "rtx/OpMode_NXDN.hpp"
++#endif
++#ifdef CONFIG_P25_RX
++#include "rtx/OpMode_P25.hpp"
++#endif
+ 
+ static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
+ static const rtxStatus_t *newCnf;       // Pointer for incoming config messages
+@@ -35,6 +41,12 @@
+ #ifdef CONFIG_DMR_RX
+ static OpMode_DMR dmrMode;              // DMR receive mode handler
+ #endif
++#ifdef CONFIG_NXDN_RX
++static OpMode_NXDN nxdnMode;            // NXDN receive mode handler
++#endif
++#ifdef CONFIG_P25_RX
++static OpMode_P25 p25Mode;              // P25 receive mode handler
++#endif
+ 
+ 
+ void rtx_init(pthread_mutex_t *m)
+@@ -164,6 +176,12 @@
+                 #ifdef CONFIG_DMR_RX
+                 case OPMODE_DMR:   currMode = &dmrMode;   break;
+                 #endif
++                #ifdef CONFIG_NXDN_RX
++                case OPMODE_NXDN:  currMode = &nxdnMode;  break;
++                #endif
++                #ifdef CONFIG_P25_RX
++                case OPMODE_P25:   currMode = &p25Mode;   break;
++                #endif
+                 default:   currMode = &noMode;
+             }
+ 
+diff -ruN a/openoveja-c62/src/ui/default/ui.c b/openoveja-c62/src/ui/default/ui.c
+--- a/openoveja-c62/src/ui/default/ui.c	2026-12-23 19:17:40.784482400 +0000
++++ b/openoveja-c62/src/ui/default/ui.c	2026-12-23 19:18:44.825661088 +0000
+@@ -1031,7 +1031,7 @@
+             break;
+         case 5:
+         {
+-            // Cycle through radio modes: FM, M17, TETRA, DMR
++            // Cycle through radio modes: FM, M17, TETRA, DMR, NXDN, P25
+             static const uint8_t modeCycle[] = {
+                 OPMODE_FM,
+                 #ifdef CONFIG_M17
+@@ -1043,6 +1043,12 @@
+                 #ifdef CONFIG_DMR_RX
+                 OPMODE_DMR,
+                 #endif
++                #ifdef CONFIG_NXDN_RX
++                OPMODE_NXDN,
++                #endif
++                #ifdef CONFIG_P25_RX
++                OPMODE_P25,
++                #endif
+             };
+             const size_t nModes = sizeof(modeCycle) / sizeof(modeCycle[0]);
+             size_t m = 0;
+diff -ruN a/openoveja-c62/src/ui/default/ui_main.c b/openoveja-c62/src/ui/default/ui_main.c
+--- a/openoveja-c62/src/ui/default/ui_main.c	2026-12-23 19:17:40.784528230 +0000
++++ b/openoveja-c62/src/ui/default/ui_main.c	2026-12-23 19:18:44.827213965 +0000
+@@ -18,6 +18,12 @@
+ #ifdef CONFIG_DMR_RX
+ #include "protocols/DMR/DmrStatus.h"
+ #endif
++#ifdef CONFIG_NXDN_RX
++#include "protocols/NXDN/NxdnStatus.h"
++#endif
++#ifdef CONFIG_P25_RX
++#include "protocols/P25/P25Status.h"
++#endif
+ #ifdef CONFIG_TETRA
+ #include "protocols/TETRA/TetraStatus.h"
+ 
+@@ -243,11 +249,11 @@
+ }
+ #endif
+ 
+-#ifdef CONFIG_DMR_RX
++#if defined(CONFIG_DMR_RX) || defined(CONFIG_NXDN_RX) || defined(CONFIG_P25_RX)
+ /**
+  * Draw a symbol at the left of a line and centre a text on the line.
+  */
+-static void _ui_dmrPrintWithSymbol(point_t pos, symbolSize_t symSize,
++static void _ui_digiPrintWithSymbol(point_t pos, symbolSize_t symSize,
+                                    symbol_t symbol, fontSize_t font,
+                                    const char *text)
+ {
+@@ -255,6 +261,9 @@
+     gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", text);
+ }
+ 
++#endif
++
++#ifdef CONFIG_DMR_RX
+ /**
+  * The DMR call to show, if any.
+  *
+@@ -285,7 +294,7 @@
+             snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
+         else
+             snprintf(a, sizeof(a), "-");
+-        _ui_dmrPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
++        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
+                                SYMBOL_CALL_MADE, layout.line1_font, a);
+ 
+         // Called talkgroup or radio
+@@ -294,7 +303,7 @@
+                      (unsigned long) c->dst);
+         else
+             snprintf(a, sizeof(a), "-");
+-        _ui_dmrPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
++        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
+                                SYMBOL_CALL_RECEIVED, layout.line2_font, a);
+ 
+         // Timeslot and colour code
+@@ -308,7 +317,7 @@
+ 
+         // Encrypted, the talker alias, or the call's state
+         if (c->encrypted) {
+-            _ui_dmrPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
++            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
+                                    SYMBOL_LOCK, layout.line4_font, "encrypted");
+         } else if (c->slot <= 2 && ds.alias[c->slot][0] != '\0') {
+             snprintf(b, sizeof(b), "%.20s", ds.alias[c->slot]);
+@@ -342,6 +351,139 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_NXDN_RX
++/**
++ * NXDN receive: during a call the talking unit, the group or unit called, the
++ * RAN and what is known of its cipher, else what the receiver has locked to.
++ */
++static void _ui_drawNxdnInfo(void)
++{
++    static struct nxdnStatus ns;
++    char a[32];
++
++    nxdn_getStatus(&ns);
++    const struct nxdnStatusCall *sc = nxdn_shownCall(&ns, getTick());
++
++    if (sc != NULL) {
++        const struct nxdnCall *c = &sc->call;
++
++        if (c->ids)
++            snprintf(a, sizeof(a), "%u", (unsigned) c->src);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
++                                SYMBOL_CALL_MADE, layout.line1_font, a);
++
++        if (c->ids)
++            snprintf(a, sizeof(a), "%s%u", c->group ? "TG " : "",
++                     (unsigned) c->dst);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
++                                SYMBOL_CALL_RECEIVED, layout.line2_font, a);
++
++        if (c->ranKnown)
++            snprintf(a, sizeof(a), "RAN %u", (unsigned) c->ran);
++        else
++            snprintf(a, sizeof(a), "RAN -");
++        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
++                  color_white, "%s", a);
++
++        if (c->cipher == NXDN_CIPHER_DES || c->cipher == NXDN_CIPHER_AES) {
++            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
++                                    SYMBOL_LOCK, layout.line4_font, "encrypted");
++        } else {
++            const char *st = c->emergency                       ? "EMERGENCY" :
++                             (c->cipher == NXDN_CIPHER_SCRAMBLER) ? "scrambled" :
++                             sc->active                         ? "voice" :
++                                                                  "ended";
++            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
++                      color_white, "%s", st);
++        }
++        return;
++    }
++
++    if (!ns.locked) {
++        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++                  color_white, "N searching");
++        return;
++    }
++
++    if (ns.control)
++        snprintf(a, sizeof(a), "N control channel");
++    else if (ns.ranKnown)
++        snprintf(a, sizeof(a), "N RAN %u", (unsigned) ns.ran);
++    else
++        snprintf(a, sizeof(a), "N locked");
++    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++              color_white, "%s", a);
++}
++#endif
++
++#ifdef CONFIG_P25_RX
++/**
++ * P25 receive: during a call the talking unit, the talkgroup or unit called,
++ * the NAC, and whether it is encrypted, else what the receiver has locked to.
++ */
++static void _ui_drawP25Info(void)
++{
++    static struct p25Status ps;
++    char a[32];
++
++    p25_getStatus(&ps);
++    const struct p25StatusCall *sc = p25_shownCall(&ps, getTick());
++
++    if (sc != NULL) {
++        const struct p25Call *c = &sc->call;
++
++        if (c->ids)
++            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
++                                SYMBOL_CALL_MADE, layout.line1_font, a);
++
++        if (c->ids || c->dstKnown)
++            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
++                     (unsigned long) c->dst);
++        else
++            snprintf(a, sizeof(a), "-");
++        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
++                                SYMBOL_CALL_RECEIVED, layout.line2_font, a);
++
++        snprintf(a, sizeof(a), "NAC %03X", (unsigned) c->nac);
++        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
++                  color_white, "%s", a);
++
++        if (c->encKnown && c->encrypted) {
++            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
++                                    SYMBOL_LOCK, layout.line4_font, "encrypted");
++        } else {
++            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
++                      color_white, "%s",
++                      c->emergency ? "EMERGENCY" :
++                      sc->active   ? "voice"     : "ended");
++        }
++        return;
++    }
++
++    if (!ps.locked) {
++        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++                  color_white, "P searching");
++        return;
++    }
++
++    if (ps.control)
++        snprintf(a, sizeof(a), "P control channel");
++    else if (ps.nacKnown)
++        snprintf(a, sizeof(a), "P NAC %03X", (unsigned) ps.nac);
++    else
++        snprintf(a, sizeof(a), "P locked");
++    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
++              color_white, "%s", a);
++}
++#endif
++
+ /**
+  * Check whether the current mode shows a call instead of the frequency.
+  */
+@@ -365,6 +507,20 @@
+         return _ui_dmrCall(&ds) != NULL;
+     }
+ #endif
++#ifdef CONFIG_NXDN_RX
++    if (last_state.channel.mode == OPMODE_NXDN) {
++        static struct nxdnStatus ns;
++        nxdn_getStatus(&ns);
++        return nxdn_shownCall(&ns, getTick()) != NULL;
++    }
++#endif
++#ifdef CONFIG_P25_RX
++    if (last_state.channel.mode == OPMODE_P25) {
++        static struct p25Status ps;
++        p25_getStatus(&ps);
++        return p25_shownCall(&ps, getTick()) != NULL;
++    }
++#endif
+     return false;
+ }
+ 
+@@ -500,6 +656,20 @@
+             #endif
+             break;
+ 
++        #ifdef CONFIG_NXDN_RX
++        case OPMODE_NXDN:
++            (void) ui_state;
++            _ui_drawNxdnInfo();
++            break;
++        #endif
++
++        #ifdef CONFIG_P25_RX
++        case OPMODE_P25:
++            (void) ui_state;
++            _ui_drawP25Info();
++            break;
++        #endif
++
+         #ifdef CONFIG_M17
+         case OPMODE_M17:
+         {
+@@ -711,6 +881,12 @@
+                            true,
+                            yellow_fab413);
+             break;
++        #ifdef CONFIG_NXDN_RX
++        case OPMODE_NXDN:
++        #endif
++        #ifdef CONFIG_P25_RX
++        case OPMODE_P25:
++        #endif
+         case OPMODE_DMR:
+             gfx_drawSmeterLevel(meter_pos,
+                                 meter_width,
+diff -ruN a/openoveja-c62/src/ui/default/ui_menu.c b/openoveja-c62/src/ui/default/ui_menu.c
+--- a/openoveja-c62/src/ui/default/ui_menu.c	2026-12-23 19:17:40.784545443 +0000
++++ b/openoveja-c62/src/ui/default/ui_menu.c	2026-12-23 19:18:44.826347787 +0000
+@@ -1335,6 +1335,16 @@
+         case OPMODE_DMR:
+             gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          DMR");
+             break;
++#ifdef CONFIG_NXDN_RX
++        case OPMODE_NXDN:
++            gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          NXDN");
++            break;
++#endif
++#ifdef CONFIG_P25_RX
++        case OPMODE_P25:
++            gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          P25");
++            break;
++#endif
+ #ifdef CONFIG_M17
+         case OPMODE_M17:
+             gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          M17");
+diff -ruN a/platform/drivers/baseband/radio_C62.cpp b/platform/drivers/baseband/radio_C62.cpp
+--- a/platform/drivers/baseband/radio_C62.cpp	2026-12-23 19:17:40.786668833 +0000
++++ b/platform/drivers/baseband/radio_C62.cpp	2026-12-23 19:18:11.067958677 +0000
+@@ -144,12 +144,13 @@
+ 
+ /**
+  * Digital modes receive through the flat, wide M17 audio path: M17, and
+- * TETRA and DMR (receive only).
++ * TETRA, DMR, NXDN and P25 (receive only).
+  */
+ static bool flatMode(enum opmode mode)
+ {
+     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
+-        || (mode == OPMODE_DMR);
++        || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
++        || (mode == OPMODE_P25);
+ }
+ 
+ /**
+@@ -311,6 +312,16 @@
+         return;
+ #endif
+ 
++    /* NXDN and P25 are receive only too */
++#ifndef CONFIG_NXDN_TX
++    if (radioMode == OPMODE_NXDN)
++        return;
++#endif
++#ifndef CONFIG_P25_TX
++    if (radioMode == OPMODE_P25)
++        return;
++#endif
++
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_UHF_RX_LNA);
+     gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_TX_PA);
+diff -ruN a/platform/targets/c62/CMakeLists.txt b/platform/targets/c62/CMakeLists.txt
+--- a/platform/targets/c62/CMakeLists.txt	2026-12-23 19:17:40.792912892 +0000
++++ b/platform/targets/c62/CMakeLists.txt	2026-12-23 19:18:11.066792130 +0000
+@@ -81,6 +81,14 @@
+ #   DmrLink.h), the talker alias, the colour code. Receive only: the radio
+ #   never transmits in this mode. The speech is not played yet.
+ option(C62_DMR "DMR receive mode" ON)
++# C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
++#   Receive only. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
++option(C62_NXDN "NXDN receive mode" ON)
++option(C62_P25 "P25 receive mode" ON)
++# C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
++#   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
++#   OFF until the build without it has been measured. -DC62_DMR_VOICE=ON.
++option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" OFF)
+ set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
+ 
+ if(C62_WIDE_RX)
+@@ -159,22 +167,107 @@
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
+ endif()
+ 
++if(C62_DMR OR C62_NXDN OR C62_P25)
++  # The three digital modes share DMR's speech glue (DmrSpeech.c: a silent
++  # stub without C62_DMR_VOICE) and the receiver's state in PSRAM
++  target_sources(app PRIVATE
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c)
++endif()
+ if(C62_DMR)
+   target_sources(app PRIVATE
+-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrDemod.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrAlias.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrLink.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrStatus.c
+-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
+-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
+     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
+   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+ endif()
++if(C62_NXDN)
++  target_sources(app PRIVATE
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCoding.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnLink.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnStatus.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnTrunk.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_NXDN.cpp)
++  target_compile_definitions(app PRIVATE CONFIG_NXDN_RX)
++endif()
++if(C62_P25)
++  target_sources(app PRIVATE
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Coding.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Demod.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Link.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
++  target_compile_definitions(app PRIVATE CONFIG_P25_RX)
++endif()
++if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
++  # mbelib-neo's AMBE+2 and IMBE decoders and the FFT they use
++  # (lib/mbelib-neo/README.OpenRTX): its allocations in PSRAM
++  set(MBELIB_NEO ${OPENRTX_ROOT}/lib/mbelib-neo)
++  set(MBELIB_SOURCES
++      ${MBELIB_NEO}/src/core/mbelib.c
++      ${MBELIB_NEO}/src/core/mbe_voiced.c
++      ${MBELIB_NEO}/src/core/mbe_pcm_convert.c
++      ${MBELIB_NEO}/src/core/mbe_adaptive.c
++      ${MBELIB_NEO}/src/core/mbe_subframe.c
++      ${MBELIB_NEO}/src/core/mbe_unvoiced_fft.c
++      ${MBELIB_NEO}/src/core/mbe_cpu.c
++      ${MBELIB_NEO}/src/ambe/ambe3600x2450.c
++      ${MBELIB_NEO}/src/ambe/ambe3600x2400.c
++      ${MBELIB_NEO}/src/ambe/ambe_common.c
++      ${MBELIB_NEO}/src/ecc/ecc.c
++      ${MBELIB_NEO}/src/ecc/ecc_const.c
++      ${MBELIB_NEO}/src/ecc/ecc_soft.c
++      ${MBELIB_NEO}/src/ecc/ecc_soft_search.c
++      ${MBELIB_NEO}/src/imbe/imbe7200x4400.c
++      ${MBELIB_NEO}/pffft/src/pffft.c
++      ${MBELIB_NEO}/pffft/src/pffft_common.c
++      ${MBELIB_NEO}/openrtx_alloc.c)
++  # Single precision (openrtx_float.h): doubles ran in software on the
++  # single-precision FPU. Not PFFFT and the allocator, which need doubles
++  set(MBELIB_DOUBLE_SOURCES
++      ${MBELIB_NEO}/pffft/src/pffft.c
++      ${MBELIB_NEO}/pffft/src/pffft_common.c
++      ${MBELIB_NEO}/openrtx_alloc.c)
++  set(MBELIB_FLOAT_SOURCES ${MBELIB_SOURCES})
++  list(REMOVE_ITEM MBELIB_FLOAT_SOURCES ${MBELIB_DOUBLE_SOURCES})
++  set_source_files_properties(${MBELIB_FLOAT_SOURCES} PROPERTIES
++    COMPILE_OPTIONS
++      "-include;${MBELIB_NEO}/openrtx_float.h;-fsingle-precision-constant")
++  # A library of its own, so that its options apply to its sources only,
++  # with the Zephyr compiler flags, as libtetra
++  add_library(mbelib_neo STATIC ${MBELIB_SOURCES})
++  target_compile_options(mbelib_neo PRIVATE
++    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_COMPILE_OPTIONS>
++    -O2 -w -include ${MBELIB_NEO}/openrtx_alloc.h
++    -ffp-contract=fast -fno-math-errno)
++  target_compile_definitions(mbelib_neo PRIVATE
++    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_COMPILE_DEFINITIONS>
++    MBE_OPENRTX MBE_STATIC PFFFT_STATIC_DEFINE PFFFT_SIMD_DISABLE=1)
++  target_include_directories(mbelib_neo PRIVATE
++    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_INCLUDE_DIRECTORIES>
++    ${MBELIB_NEO}/include
++    ${MBELIB_NEO}/src/internal
++    ${MBELIB_NEO}/pffft/include
++    ${MBELIB_NEO}/pffft/include/pffft
++    ${MBELIB_NEO}/pffft/src)
++  target_include_directories(mbelib_neo SYSTEM PRIVATE
++    $<TARGET_PROPERTY:zephyr_interface,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
++  target_link_libraries(app PRIVATE mbelib_neo)
++  target_include_directories(app PRIVATE ${MBELIB_NEO}/include)
++  target_compile_definitions(app PRIVATE MBE_STATIC CONFIG_DMR_VOICE)
++endif()
+ 
+ message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
+                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
++               "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
+                "REG_43 sweep ${C62_REG43_SWEEP}, "
+                "baseband dump ${C62_BASEBAND_DUMP} "
+                "(${C62_BASEBAND_DUMP_BAUD} baud, format "

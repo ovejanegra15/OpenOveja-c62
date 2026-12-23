@@ -391,6 +391,7 @@ static void onEvent(void *user, const struct nxdnEvent *ev)
             break;
         case NXDN_EV_VOICE:
             if (ev->u.voice.cipher == NXDN_CIPHER_SCRAMBLER) {
+#ifdef CONFIG_CHLIST
                 /* Scrambler (not encryption): descramble with the channel's
                  * key or the keyring's, or play unmodified if the key ID is unknown */
                 int ch = chlist_find(state.channel.name,
@@ -415,6 +416,11 @@ static void onEvent(void *user, const struct nxdnEvent *ev)
                     dmrSpeech_frames(ev->u.voice.bits, ev->u.voice.soft,
                                      ev->u.voice.frames);
                 }
+#else
+                /* No keyring: a scrambled call is played as it is */
+                dmrSpeech_frames(ev->u.voice.bits, ev->u.voice.soft,
+                                 ev->u.voice.frames);
+#endif
                 break;
             }
             /* DES or AES encryption would be noise: not played */
@@ -843,7 +849,7 @@ void OpMode_NXDN::enable()
 
     if (!initialised) {
         nxdnLink_init(&receiver, onEvent, NULL);
-#ifdef PLATFORM_C62
+#if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
         keyring_loadText(c62KeysText);
 #endif
         initialised = true;
@@ -1113,6 +1119,7 @@ void OpMode_NXDN::follow()
 
     bool trying = trunk.away && trunk.hunting;
     uint32_t was = freq;
+    (void) was;
     enum nxdnTrunkAction a = nxdnTrunk_tick(&trunk, now);
     if (a != NXDN_TRUNK_STAY) {
         if (trying && trunk.away)
