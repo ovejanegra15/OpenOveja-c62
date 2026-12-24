@@ -1,4 +1,4 @@
-/*
+﻿/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -47,10 +47,6 @@ static void state_sanitiseSettings(void)
         s->brightness = 100;
     if (s->sqlLevel > 15)
         s->sqlLevel = 15;
-    if (s->dimTimer > TIMER_1H)
-        s->dimTimer = TIMER_OFF;
-    if (s->dimLevel > DIM_LEVEL_MAX)
-        s->dimLevel = 0;
     if ((s->utc_timezone < -24) || (s->utc_timezone > 28))
         s->utc_timezone = 0;
 #ifdef CONFIG_VOX
@@ -65,40 +61,6 @@ static void state_sanitiseSettings(void)
 #endif
     if (s->dmrTxCc > 16)
         s->dmrTxCc = 0;
-    if (s->nxdnRan > 64)
-        s->nxdnRan = 0;
-    if (s->nxdnTxRan > 64)
-        s->nxdnTxRan = 0;
-    if (s->spkBoost > 2)
-        s->spkBoost = 0;
-    if (s->p1Key >= P1_KEYS)
-        s->p1Key = P1_TORCH;
-    if (s->p2Key >= P2_KEYS)
-        s->p2Key = P2_REPLAY;
-    if (s->bootSound >= 6)
-        s->bootSound = 0;
-    if (s->txTimeout > 5)
-        s->txTimeout = 0;
-    s->txOff = (s->txOff != 0);
-    if (s->keypadLight > 2)
-        s->keypadLight = 0;
-    s->keyBeep = (s->keyBeep != 0);
-    if (s->lowBatPct > 50)
-        s->lowBatPct = 0;
-    s->bootMsg[sizeof(s->bootMsg) - 1] = '\0';
-    if (s->p1Short > P2_KEYS)
-        s->p1Short = 0;
-    if (s->p1Long > P2_KEYS)
-        s->p1Long = 0;
-    if (s->p2Long > P2_KEYS)
-        s->p2Long = 0;
-    if (s->redShort > P2_KEYS)
-        s->redShort = 0;
-    if (s->redLong > P2_KEYS)
-        s->redLong = 0;
-    if (s->scanRangeStep > n_freq_steps)
-        s->scanRangeStep = 0;
-    s->dwEnabled = (s->dwEnabled != 0);
 
     s->callsign[sizeof(s->callsign) - 1] = '\0';
     s->m17_dest[sizeof(s->m17_dest) - 1] = '\0';
@@ -181,7 +143,7 @@ static channel_t vfoToStore(void)
 {
     channel_t vfo = state.channel;
     /* On a memory channel (settings.memChannel), the VFO is kept apart */
-    if ((state.settings.memChannel != 0)
+    if ((state.channel_number != 0)
         && (state.vfo_channel.rx_frequency != 0)) {
         vfo = state.vfo_channel;
         return vfo;
