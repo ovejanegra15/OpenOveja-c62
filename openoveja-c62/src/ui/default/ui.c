@@ -1919,9 +1919,11 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 break;
             // Messages (SMS) screens
+#ifdef OPENOVEJA_UI_EXTENDED
             case MESSAGES_LIST:
                 _ui_fsmMessagesList(&ui_state, msg);
                 break;
+#endif
             case MESSAGES_DETAIL:
                 _ui_fsmMessagesDetail(&ui_state, msg);
                 break;
@@ -1948,8 +1950,8 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = MENU_CONTACTS;
                             break;
                         case M_MESSAGES:
-                            ui_state.messages_list_seq = 0;
-                            state.ui_screen = MESSAGES_LIST;
+                            // messages_list_seq no existe en ui_state_t
+                            state.ui_screen = TETRA_MESSAGES;
                             break;
 #ifdef CONFIG_GPS
                         case M_GPS:
@@ -2439,6 +2441,7 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     switch (ui_state.menu_selected)
                     {
+#ifdef OPENOVEJA_UI_EXTENDED
                         case M17_CALLSIGN:
                             // Handle text input for M17 callsign
                             if(msg.keys & KEY_ENTER)
@@ -2473,6 +2476,7 @@ void ui_updateFSM(bool *sync_rtx)
                                 f1Handled=true;
                             }
                             break;
+#endif
                         case M17_METATEXT:
                             // Handle text input for the M17 meta text
                             if(msg.keys & KEY_ENTER)
@@ -2542,6 +2546,7 @@ void ui_updateFSM(bool *sync_rtx)
                         ui_state.edit_mode = true;
 
                         // If callsign input, reset text input variables
+#ifdef OPENOVEJA_UI_EXTENDED
                         if(ui_state.menu_selected == M17_CALLSIGN)
                         {
                             _ui_textInputReset(ui_state.new_callsign,
@@ -2560,6 +2565,7 @@ void ui_updateFSM(bool *sync_rtx)
                                             true, true, ui_state.new_meta_text);
                         }
                     }
+#endif
                     else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                         _ui_menuUp(settings_m17_num);
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
@@ -2594,6 +2600,7 @@ void ui_updateFSM(bool *sync_rtx)
                                      msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
+#ifdef OPENOVEJA_UI_EXTENDED
                         case T_SLOT:
                             if (msg.keys & KEY_RIGHT || msg.keys & KEY_DOWN ||
                                 msg.keys & KNOB_RIGHT)
@@ -2605,6 +2612,7 @@ void ui_updateFSM(bool *sync_rtx)
                                      msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
+#endif
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2617,8 +2625,10 @@ void ui_updateFSM(bool *sync_rtx)
                     if (ui_state.menu_selected == T_AFC)
                         state.settings.tetraAfcOff =
                             !state.settings.tetraAfcOff;
+#ifdef OPENOVEJA_UI_EXTENDED
                     else if (ui_state.menu_selected == T_SLOT)
                         _ui_tetraSlotStep(msg.keys & KEY_RIGHT);
+#endif
                 }
                 else if (msg.keys & KEY_ENTER)
                     ui_state.edit_mode = true;
@@ -2634,6 +2644,7 @@ void ui_updateFSM(bool *sync_rtx)
 
                     switch (ui_state.menu_selected)
                     {
+#ifdef OPENOVEJA_UI_EXTENDED
                         case CTCSS_Tone:
                             if (msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
                             {
@@ -2670,6 +2681,7 @@ void ui_updateFSM(bool *sync_rtx)
 
                             *sync_rtx = true;
                             break;
+#endif
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2856,9 +2868,11 @@ bool ui_updateGUI()
             _ui_drawMenuContacts(&ui_state);
             break;
         // Messages (SMS) screens
+#ifdef OPENOVEJA_UI_EXTENDED
         case MESSAGES_LIST:
             _ui_drawMessagesList(&ui_state);
             break;
+#endif
         case MESSAGES_DETAIL:
             _ui_drawMessagesDetail(&ui_state);
             break;
@@ -2967,7 +2981,7 @@ bool ui_updateGUI()
         gfx_drawRect(box, boxW, boxH, black, true);
         gfx_drawRect(box, boxW, boxH, color_white, false);
         gfx_print(line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                  "%s", currentLanguage->smsArrived);
+                  "%s", "SMS");
 
         const struct message *last = messages_get(0);
         if((last != NULL) && (last->direction == MSG_DIR_RX))
