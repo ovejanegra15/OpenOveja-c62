@@ -58,9 +58,7 @@ using namespace M17;
 
 OpMode_M17::OpMode_M17() : startRx(false), startTx(false), locked(false),
                            dataValid(false), extendedCall(false),
-                           invertTxPhase(false), invertRxPhase(false),
-                           rxDesc(nullptr), boundDesc(nullptr), active(false),
-                           txDesc(nullptr), txPacket(false)
+                           invertTxPhase(false), invertRxPhase(false)
 {
 
 }
@@ -83,34 +81,14 @@ void OpMode_M17::enable()
     startTx      = false;
 
     // Start accepting packet descriptors only once everything is ready
-    rxDesc    = nullptr;
-    txDesc    = nullptr;
-    txPacket  = false;
-    boundDesc = nullptr;
-    pktDeframer.flush();
-    barrier();
-    active    = true;
 }
 
 void OpMode_M17::disable()
 {
     // Stop accepting descriptors and hand back the pending one, so the
     // owner never waits for a packet that cannot arrive anymore.
-    active = false;
-    barrier();
-    struct pktDesc *pendingRx = rxDesc;
-    struct pktDesc *pendingTx = txDesc;
-    rxDesc    = nullptr;
-    txDesc    = nullptr;
-    txPacket  = false;
-    boundDesc = nullptr;
-    barrier();
-    if(pendingRx != nullptr)
-        pendingRx->status = PKT_STATUS_ERROR;
-    if(pendingTx != nullptr)
-        pendingTx->status = PKT_STATUS_ERROR;
 
-    startRx = false;
+startRx = false;
     startTx = false;
     platform_ledOff(GREEN);
     platform_ledOff(RED);
@@ -122,10 +100,10 @@ void OpMode_M17::disable()
     demodulator.terminate();
 }
 
+#if 0
 void OpMode_M17::txPacketState(rtxStatus_t *const status)
 {
     struct pktDesc *d = txDesc;
-    txPacket          = false;
     status->opStatus  = OFF;
     startRx           = true;
 
@@ -204,14 +182,12 @@ void OpMode_M17::txPacketState(rtxStatus_t *const status)
 
     // Hand the descriptor back, releasing the slot first
     if(ok)
-        m17_sms_diag.txDone++;
+//        m17_sms_diag.txDone++;
     else
-        m17_sms_diag.txErr++;
+//        m17_sms_diag.txErr++;
 
     if(txDesc == d)
     {
-        txDesc = nullptr;
-        barrier();
         d->res    = ok ? static_cast< int >(d->size) : 0;
         d->status = ok ? PKT_STATUS_DONE : PKT_STATUS_ERROR;
     }
@@ -229,9 +205,7 @@ int OpMode_M17::addPacketRx(struct pktDesc *desc)
     struct pktDesc *prev = rxDesc;
 
     desc->status = PKT_STATUS_SUBMITTED;
-    barrier();
     rxDesc = desc;
-    barrier();
 
     // Only one RX descriptor is kept: if another one was still pending, hand
     // it back instead of leaking it.
@@ -244,8 +218,6 @@ int OpMode_M17::addPacketRx(struct pktDesc *desc)
     {
         if(rxDesc == desc)
         {
-            rxDesc = nullptr;
-            barrier();
             desc->status = PKT_STATUS_IDLE;
             return -ENODEV;
         }
@@ -269,21 +241,17 @@ int OpMode_M17::addPacketTx(struct pktDesc *desc)
         return -EBUSY;
 
     desc->status = PKT_STATUS_SUBMITTED;
-    barrier();
     txDesc = desc;
-    barrier();
 
     if(active == false)
     {
         if(txDesc == desc)
         {
-            txDesc = nullptr;
-            barrier();
             desc->status = PKT_STATUS_IDLE;
             return -ENODEV;
         }
     }
-
+//
     m17_sms_diag.txQueued++;
     M17_DBG("TX: packet queued, %u bytes\n", (unsigned) desc->size);
     return 0;
@@ -294,10 +262,10 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
     struct pktDesc *d = rxDesc;
     if(d == nullptr)
     {
-        m17_sms_diag.rxNoDesc++;
+//        m17_sms_diag.rxNoDesc++;
         return;     // Nobody is waiting for a packet: drop it
     }
-
+//
     m17_sms_diag.rxPktFrames++;
 
     struct m17Packet *pkt = static_cast< struct m17Packet * >(d->buffer);
@@ -326,16 +294,12 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
             strncpy(pkt->src, src, sizeof(pkt->src) - 1);
             strncpy(pkt->dst, dst, sizeof(pkt->dst) - 1);
             d->res    = static_cast< int >(pktDeframer.length());
-            boundDesc = nullptr;
-            pktDeframer.flush();
 
             // Release the slot first, then hand the descriptor back: the UI
             // thread only resubmits after seeing the DONE status.
             if(rxDesc == d)
             {
-                rxDesc = nullptr;
-                barrier();
-                m17_sms_diag.rxDone++;
+//                m17_sms_diag.rxDone++;
                 d->status = PKT_STATUS_DONE;
                 M17_DBG("RX: packet received, %d bytes\n", d->res);
             }
@@ -345,10 +309,8 @@ void OpMode_M17::handlePacketFrame(const Callsign& src, const Callsign& dst)
         default:
             // Corrupted or out of sequence packet: drop it and wait for the
             // next one, the descriptor stays available.
-            m17_sms_diag.rxDrop++;
+//            m17_sms_diag.rxDrop++;
             M17_DBG("RX: packet dropped\n");
-            pktDeframer.flush();
-            boundDesc = nullptr;
             break;
     }
 }
@@ -393,10 +355,7 @@ void OpMode_M17::update(rtxStatus_t *const status, const bool newCfg)
             break;
 
         case TX:
-            if(txPacket)
-                txPacketState(status);
-            else
-                txState(status);
+            txState(status);
             break;
 
         default:
@@ -446,30 +405,8 @@ void OpMode_M17::offState(rtxStatus_t *const status)
     {
         M17_DBG("PTT pressed, entering TX\n");
         startTx  = true;
-        txPacket = false;
         status->opStatus = TX;
         return;
-    }
-
-    // Pending SMS: voice has priority, so it is checked after the PTT
-    if(txDesc != nullptr)
-    {
-        if(status->pktTxDisable != 0)
-        {
-            // Transmission not allowed: give the packet back as failed
-            struct pktDesc *d = txDesc;
-            txDesc = nullptr;
-            barrier();
-            m17_sms_diag.txErr++;
-            d->status = PKT_STATUS_ERROR;
-        }
-        else
-        {
-            M17_DBG("entering TX for a packet\n");
-            txPacket = true;
-            status->opStatus = TX;
-            return;
-        }
     }
 
     // Sleep for 30ms if there is nothing else to do in order to prevent the
@@ -619,25 +556,23 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
                 // frames are accumulated and handed to the message layer.
                 if(type == FrameType::LINK_SETUP)
                 {
-                    m17_sms_diag.rxLsf++;
+//                    m17_sms_diag.rxLsf++;
                     if(streamMode == false)
                     {
-                        m17_sms_diag.rxLsfPkt++;
+//                        m17_sms_diag.rxLsfPkt++;
                         if(canMatch && callMatch)
-                            m17_sms_diag.rxLsfMatch++;
+//                            m17_sms_diag.rxLsfMatch++;
                     }
                     M17_DBG("RX LSF: %s -> %s, %s, can=%d (canOk=%d callOk=%d)\n",
                             (const char *) src, (const char *) dst,
                             streamMode ? "stream" : "packet",
                             (int) streamType.fields.CAN, (int) canMatch,
                             (int) callMatch);
-                    pktDeframer.flush();
                 }
 
                 if((type == FrameType::PACKET) && (streamMode == false)
                    && (canMatch == true) && (callMatch == true))
                 {
-                    handlePacketFrame(src, dst);
                 }
             }
         }
@@ -651,13 +586,6 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         demodulator.stopBasebandSampling();
         M17_DBG("RX: baseband stopped\n");
         locked = false;
-        status->opStatus = OFF;
-    }
-    else if((txDesc != nullptr) && (locked == false))
-    {
-        // A packet is waiting and the channel is free: leave RX to send it
-        M17_DBG("RX: channel free, leaving RX to send a packet\n");
-        demodulator.stopBasebandSampling();
         status->opStatus = OFF;
     }
 
@@ -676,6 +604,7 @@ void OpMode_M17::rxState(rtxStatus_t *const status)
         audioPath_release(rxAudioPath);
     }
 }
+#endif
 
 void OpMode_M17::txState(rtxStatus_t *const status)
 {

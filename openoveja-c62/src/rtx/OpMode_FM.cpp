@@ -340,7 +340,7 @@ void OpMode_FM::update(rtxStatus_t *const status, const bool newCfg)
     // Transmit Off or the TX timeout, read here too: a missed RTX sync
     // must not leave FM transmitting
     bool txBlocked = (status->txDisable != 0)
-                     || rtx_txBlocked(status->opStatus == TX);
+                     ;
 
     if(keyed && (status->opStatus != TX) && !txBlocked)
     {
