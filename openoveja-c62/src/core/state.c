@@ -1,4 +1,4 @@
-﻿/*
+/*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -142,7 +142,7 @@ void state_init()
 static channel_t vfoToStore(void)
 {
     channel_t vfo = state.channel;
-    /* On a memory channel (settings.memChannel), the VFO is kept apart */
+    /* On a memory channel (state.channel_number), the VFO is kept apart */
     if ((state.channel_number != 0)
         && (state.vfo_channel.rx_frequency != 0)) {
         vfo = state.vfo_channel;
