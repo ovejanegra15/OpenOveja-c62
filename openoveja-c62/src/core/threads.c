@@ -1,3 +1,4 @@
+﻿#include <stdlib.h>
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
  * 
@@ -296,3 +297,4 @@ void create_threads()
     pthread_t ui_thread;
     pthread_create(&ui_thread, &ui_attr, ui_threadFunc, NULL);
 }
+
