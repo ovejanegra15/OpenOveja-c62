@@ -297,6 +297,13 @@ const uint8_t settings_m17_num = sizeof(settings_m17_items)/sizeof(settings_m17_
 #endif
 const uint8_t settings_fm_num = sizeof(settings_fm_items) / sizeof(settings_fm_items[0]);
 #ifdef CONFIG_TETRA_AFC
+/* OPENOVEJA_C62_MENU_INDEX_ENUM */
+enum {
+    M17_CALLSIGN = 0,
+    T_SLOT       = 1,
+    CTCSS_Tone   = 0,
+    CTCSS_Enabled = 1
+};
 const uint8_t settings_tetra_num = sizeof(settings_tetra_items) / sizeof(settings_tetra_items[0]);
 #endif
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
@@ -1923,13 +1930,13 @@ void ui_updateFSM(bool *sync_rtx)
             case MESSAGES_LIST:
                 _ui_fsmMessagesList(&ui_state, msg);
                 break;
-#endif
             case MESSAGES_DETAIL:
                 _ui_fsmMessagesDetail(&ui_state, msg);
                 break;
             case MESSAGES_COMPOSE:
                 _ui_fsmMessagesCompose(&ui_state, msg);
                 break;
+#endif
             // Top menu screen
             case MENU_TOP:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2872,13 +2879,13 @@ bool ui_updateGUI()
         case MESSAGES_LIST:
             _ui_drawMessagesList(&ui_state);
             break;
-#endif
         case MESSAGES_DETAIL:
             _ui_drawMessagesDetail(&ui_state);
             break;
         case MESSAGES_COMPOSE:
             _ui_drawMessagesCompose(&ui_state);
             break;
+#endif
 #ifdef CONFIG_GPS
         // GPS menu screen
         case MENU_GPS:

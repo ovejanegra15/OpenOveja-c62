@@ -418,9 +418,6 @@ int _ui_getM17ValueName(char *buf, uint8_t max_len, uint8_t index)
 
     switch(index)
     {
-        case M17_CALLSIGN:
-            sniprintf(buf, max_len, "%s", last_state.settings.callsign);
-            break;
 
         case M17_METATEXT:
             // limit display to 8 characters
@@ -473,14 +470,6 @@ int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
                       last_state.settings.tetraAfcOff ? currentLanguage->off
                                                       : currentLanguage->on);
             break;
-        case T_SLOT: {
-            uint8_t s = tetraSpeech_slot();
-            if (s == 0)
-                sniprintf(buf, max_len, "Auto");
-            else
-                sniprintf(buf, max_len, "TS%u", (unsigned)s);
-            break;
-        }
     }
 
     return 0;
@@ -502,18 +491,6 @@ int _ui_getFMValueName(char* buf, uint8_t max_len, uint8_t index)
         return -1;
 
     switch (index) {
-        case CTCSS_Tone: {
-            uint16_t tone = ctcss_tone[last_state.channel.fm.txTone];
-            sniprintf(buf, max_len, "%d.%d", (tone / 10), (tone % 10));
-            break;
-        }
-
-        case CTCSS_Enabled:
-            sniprintf(buf, max_len, "%s",
-                    _ui_getToneEnabledString(last_state.channel.fm.txToneEn,
-                                             last_state.channel.fm.rxToneEn,
-                                             false));
-            break;
     }
 
     return 0;
@@ -914,7 +891,7 @@ void _ui_drawMenuAbout(ui_state_t* ui_state)
         logo_pos.x = layout.horizontal_pad;
         logo_pos.y = layout.line3_large_h;
         gfx_print(logo_pos, layout.line3_large_font, TEXT_ALIGN_CENTER,
-                  yellow_fab413, currentLanguage->openovejac62);
+                  yellow_fab413, "OpenOveja C62");
     }
 
     point_t pos = {CONFIG_SCREEN_WIDTH / 7, CONFIG_SCREEN_HEIGHT - (layout.menu_h * 3) - 5};
@@ -1023,7 +1000,7 @@ void _ui_drawSettingsM17(ui_state_t* ui_state)
     // Print "M17 Settings" on top bar
     gfx_print(layout.top_pos, layout.top_font, TEXT_ALIGN_CENTER,
               color_white, currentLanguage->m17settings);
-    if((ui_state->edit_mode) && (ui_state->menu_selected == M17_CALLSIGN))
+    if(0) // TODO: restaurar M17_CALLSIGN cuando exista en enum menuItems
     {
         uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
         uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
