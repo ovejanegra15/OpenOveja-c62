@@ -87,7 +87,7 @@ option(C62_NXDN "NXDN receive mode" OFF)
 option(C62_P25 "P25 receive mode" ON)
 # C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
-#   OFF until the build without it has been measured. -DC62_DMR_VOICE=ON.
+#   if the image does not fit, build with -DC62_DMR_VOICE=OFF.
 option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" OFF)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
@@ -263,6 +263,11 @@ if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
   target_include_directories(mbelib_neo SYSTEM PRIVATE
     $<TARGET_PROPERTY:zephyr_interface,INTERFACE_SYSTEM_INCLUDE_DIRECTORIES>)
   target_link_libraries(app PRIVATE mbelib_neo)
+  # DmrSpeech.c descrambles NXDN speech with it, also without NXDN's receiver
+  if(NOT C62_NXDN)
+    target_sources(app PRIVATE
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnCrypt.c)
+  endif()
   target_include_directories(app PRIVATE ${MBELIB_NEO}/include)
   target_compile_definitions(app PRIVATE MBE_STATIC CONFIG_DMR_VOICE)
 endif()
