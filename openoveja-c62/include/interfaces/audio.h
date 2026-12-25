@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -173,22 +173,6 @@ bool audio_checkPathCompatibility(const enum AudioSource p1Source,
                                   const enum AudioSink p1Sink,
                                   const enum AudioSource p2Source,
                                   const enum AudioSink p2Sink);
-
-/**
- * On platforms with CONFIG_VOX: keep capturing the microphone without a path
- * to it, so that platform_getMicLevel() reads it while receiving.
- *
- * @param on: true to keep capturing.
- */
-void audio_setMicMonitor(bool on);
-
-/**
- * On platforms with CONFIG_REPLAY: keep the transceiver's received audio
- * heard on the speaker for instant replay (core/replay.h).
- *
- * @param on: true while the channel is heard.
- */
-void audio_setRxRecord(bool on);
 
 #ifdef __cplusplus
 }

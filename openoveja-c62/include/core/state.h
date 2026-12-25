@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -35,8 +35,6 @@ typedef struct {
     uint8_t tuner_mode;
 
     uint16_t channel_index;
-    uint16_t channel_number; // Shown in memory mode: its place among
-                             // the channels of its mode, from 1
     channel_t channel;
     channel_t vfo_channel;
     bool bank_enabled;
@@ -52,22 +50,7 @@ typedef struct {
     bool backup_eflash;
     bool restore_eflash;
     bool txDisable;
-    bool txTimedOut;
-    bool dwOnB;          // Dual-Watch: B (Watch freq) is the main side /**< Transmit > TX timeout passed: off until PTT lets go */
     uint8_t step_index;
-#ifdef CONFIG_SCAN
-    // Dual-Watch (core/scan_watch.h): while not 0, the radio is on this
-    // frequency instead of the channel's, no tones; txOk: PTT may transmit
-    // there (something was heard)
-    uint32_t watchHz;
-    bool watchTxOk;
-#endif
-#ifdef CONFIG_TETRA
-    // T mode: main carrier of the cell received last, Hz, 0 if none since
-    // the channel was picked. Stored as the VFO, so that the radio starts on
-    // the cell it was on, not the channel picked before cell tracking moved
-    uint32_t tetraCellHz;
-#endif
 } state_t;
 
 extern const uint32_t freq_steps[];
@@ -120,12 +103,6 @@ void state_task();
  * save that follows a change (CONFIG_NVM_SAVE_ON_CHANGE).
  */
 extern uint32_t state_nvmSaves;
-
-/**
- * Save settings and VFO 1 s after they last changed instead of 5 s: on
- * leaving the settings menu, so a power off soon after keeps them.
- */
-void state_requestQuickSave();
 #endif
 
 /**

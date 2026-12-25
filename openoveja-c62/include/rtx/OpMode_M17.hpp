@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -12,6 +12,7 @@
 #include "protocols/M17/Demodulator.hpp"
 #include "protocols/M17/Modulator.hpp"
 #include "protocols/M17/MetaText.hpp"
+#include "protocols/M17/PacketDeframer.hpp"
 #include "core/audio_path.h"
 #include "OpMode.hpp"
 
@@ -82,6 +83,19 @@ public:
         return dataValid;
     }
 
+    /**
+     * Accept a descriptor to receive one SMS/data packet addressed to this
+     * radio. The buffer must be laid out as a struct m17Packet, see m17.h.
+     */
+    virtual int addPacketRx(struct pktDesc *desc) override;
+
+    /**
+     * Accept a descriptor to transmit one SMS/data packet. The buffer must be
+     * laid out as a struct m17Packet and size must be M17_PKT_HEADER plus the
+     * payload length. Packets are sent when the channel is free.
+     */
+    virtual int addPacketTx(struct pktDesc *desc) override;
+
 private:
 
     /**
@@ -140,6 +154,31 @@ private:
     M17::FrameEncoder encoder;      ///< M17 frame encoder
     uint16_t gpsTimer;                 ///< GPS data transmission interval timer
     M17::MetaText metaText;            ///< M17 metatext accumulator
+
+    /*
+     * Packet (SMS) support
+     */
+    M17::PacketDeframer pktDeframer;   ///< Reassembles received packet frames
+    struct pktDesc *volatile rxDesc;   ///< RX descriptor from the UI thread
+    struct pktDesc *boundDesc;         ///< Descriptor the deframer writes to
+    volatile bool   active;            ///< Mode enabled, accepts descriptors
+    struct pktDesc *volatile txDesc;   ///< TX descriptor from the UI thread
+    bool            txPacket;          ///< Current transmission is a packet
+
+    /**
+     * Process a received packet frame, completing the RX descriptor when the
+     * whole packet has been reassembled.
+     * @param src: source callsign taken from the LSF.
+     * @param dst: destination callsign taken from the LSF.
+     */
+    void handlePacketFrame(const M17::Callsign& src, const M17::Callsign& dst);
+
+    /**
+     * Function handling the transmission of one packet (SMS).
+     *
+     * @param status: pointer to the rtxStatus_t structure.
+     */
+    void txPacketState(rtxStatus_t *const status);
 };
 
 #endif /* OPMODE_M17_H */

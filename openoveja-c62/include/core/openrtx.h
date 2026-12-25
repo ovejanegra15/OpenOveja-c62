@@ -1,25 +1,25 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifndef OPENRTX_H
-#define OPENRTX_H
+#ifndef openovejac62_H
+#define openovejac62_H
 
 #include <stddef.h>
 
 /**
- * Initialisation of all the OpenRTX components, to be called before the main
+ * Initialisation of all the OpenOveja-c62 components, to be called before the main
  * entrypoint.
  */
-void openrtx_init();
+void openovejac62_init();
 
 /**
- * Entrypoint of the OpenRTX firmware.
+ * Entrypoint of the OpenOveja-c62 firmware.
  * This function returns only on linux emulator, when the main program terminates.
  * Return type is void* to make this function be used as a pthread thread body.
  */
-void *openrtx_run(void *arg);
+void *openovejac62_run(void *arg);
 
-#endif /* OPENRTX_H */
+#endif /* openovejac62_H */

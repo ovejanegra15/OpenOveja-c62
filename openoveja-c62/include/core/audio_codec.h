@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -8,8 +8,6 @@
 #define AUDIO_CODEC_H
 
 #include "core/audio_path.h"
-#include "hwconfig.h"
-#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -91,20 +89,6 @@ int codec_popFrame(uint8_t *frame, const bool blocking);
  * nonblocking or -EPERM if there is no decoding operation ongoing.
  */
 int codec_pushFrame(const uint8_t *frame, const bool blocking);
-
-#ifdef CONFIG_ROGER_BEEP
-/**
- * Encode these tones in place of the microphone, one 20 ms frame each (a
- * roger beep sent as speech).
- *
- * @param hz: one frequency a frame, 0 for a pause.
- * @param n: number of frames, at most ROGER_BEEP_MAX_FRAMES.
- */
-void codec_sendTones(const uint16_t *hz, size_t n);
-
-/** @return true once every tone frame asked for is encoded */
-bool codec_tonesDone(void);
-#endif
 
 #ifdef __cplusplus
 }
