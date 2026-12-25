@@ -128,6 +128,14 @@ void vp_announceRadioMode(const uint8_t mode, const enum vpQueueFlags flags)
         case OPMODE_TETRA:
             vp_queueString("TETRA", (enum vpFlags)0);
             break;
+
+        case OPMODE_NXDN:
+            vp_queueString("NXDN", (enum vpFlags)0);
+            break;
+
+        case OPMODE_P25:
+            vp_queueString("P25", (enum vpFlags)0);
+            break;
     }
 
     playIfNeeded(flags);
@@ -1012,3 +1020,4 @@ void vp_announceTimeZone(const int8_t timeZone, const enum vpQueueFlags flags)
 
     playIfNeeded(flags);
 }
+

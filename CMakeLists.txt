@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 cmake_minimum_required(VERSION 3.20.0)
+add_compile_definitions(CONFIG_NXDN_RX CONFIG_P25_RX CONFIG_DMR_RX CONFIG_DMR_VOICE)
+add_compile_definitions(CONFIG_CHLIST)
 
 #
 # Zephyr build system imposes to have a fixed folder structure for the target-specific
@@ -68,6 +70,12 @@ execute_process(COMMAND git describe --tags --dirty --always
 
 target_compile_definitions(app
   PRIVATE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
+    CONFIG_DMR_RX
+    CONFIG_DMR_VOICE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
     _GNU_SOURCE
     FONT_UBUNTU_REGULAR
     CODEC2_MODE_EN_DEFAULT=0
@@ -88,7 +96,11 @@ if(DEFINED M17_AES_KEY AND NOT "${M17_AES_KEY}" STREQUAL "")
   if(NOT "${M17_AES_KEY}" MATCHES "^[0-9a-fA-F]+$" OR NOT "${M17_AES_KEY}" MATCHES "^................................................................$")
     message(FATAL_ERROR "M17_AES_KEY must be exactly 64 hexadecimal digits (256 bits)")
   endif()
-  target_compile_definitions(app PRIVATE M17_AES_KEY_HEX="${M17_AES_KEY}")
+  target_compile_definitions(app PRIVATE
+    CONFIG_NXDN_RX
+    CONFIG_P25_RX
+    CONFIG_DMR_RX
+    CONFIG_DMR_VOICE M17_AES_KEY_HEX="${M17_AES_KEY}")
   message(STATUS "M17: AES-256 encryption ENABLED")
 else()
   message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
@@ -138,6 +150,8 @@ target_sources(app
     openoveja-c62/src/core/voicePromptUtils.c
     openoveja-c62/src/core/voicePromptData.S
     openoveja-c62/src/core/nvmem_access.c
+    openoveja-c62/src/core/chlist.c
+    openoveja-c62/src/core/keyring.c
     openoveja-c62/src/rtx/rtx.cpp
     openoveja-c62/src/rtx/OpMode_FM.cpp
     openoveja-c62/src/rtx/OpMode_M17.cpp
@@ -185,3 +199,8 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
+
+
+
+
