@@ -1,13 +1,13 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include "core/audio_path.h"
+#include <pthread.h>
 #include <map>
 #include <set>
-#include <pthread.h>
 
 /**
  * \internal
@@ -99,26 +99,12 @@ struct Route
 static std::set< int >        activePaths;      // IDs of currently active paths.
 static std::map< int, Route > routes;           // Route data of currently active paths.
 static int                    pathCounter = 1;  // Counter for path ID generation.
-
-/*
- * Paths are requested and released from several threads (the rtx thread,
- * voice prompts, the playback of saved TETRA calls): the tables above are
- * only touched with this held. Without it two threads changing them at once
- * left a route pointing at one gone, and std::map::at() aborted.
- */
 static pthread_mutex_t pathMutex = PTHREAD_MUTEX_INITIALIZER;
-
-struct PathLock
-{
-    PathLock()  { pthread_mutex_lock(&pathMutex);   }
-    ~PathLock() { pthread_mutex_unlock(&pathMutex); }
-};
 
 
 pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
                          enum AudioPriority prio)
 {
-    PathLock lock;
     const Path path(source, sink, prio);
     if (!path.isValid())
         return -1;
@@ -164,7 +150,6 @@ pathId audioPath_request(enum AudioSource source, enum AudioSink sink,
 
 pathInfo_t audioPath_getInfo(const pathId id)
 {
-    PathLock lock;
     pathInfo_t info = {0, 0, 0, 0};
 
     const auto it = routes.find(id);
@@ -187,11 +172,10 @@ pathInfo_t audioPath_getInfo(const pathId id)
 
 enum PathStatus audioPath_getStatus(const pathId id)
 {
-    PathLock lock;
     const auto it = routes.find(id);
 
     if(it == routes.end())
-        return PATH_CLOSED;
+        { pthread_mutex_unlock(&pathMutex); return PATH_CLOSED; }
 
     if(it->second.isActive())
         return PATH_OPEN;
@@ -201,7 +185,6 @@ enum PathStatus audioPath_getStatus(const pathId id)
 
 void audioPath_release(const pathId id)
 {
-    PathLock lock;
     auto it = routes.find(id);
     if(it == routes.end())  // Does not exists
         return;
@@ -221,10 +204,7 @@ void audioPath_release(const pathId id)
      */
     for(const auto& i : routeToRemove.suspendedBy)
     {
-        auto other = routes.find(i);
-        if(other == routes.end())
-            continue;
-        auto& suspendList = other->second.suspendList;
+        auto& suspendList = routes.at(i).suspendList;
         suspendList.erase(id);
 
         for(const auto& j : routeToRemove.suspendList)
@@ -241,10 +221,7 @@ void audioPath_release(const pathId id)
      */
     for(const auto& i : routeToRemove.suspendList)
     {
-        auto other = routes.find(i);
-        if(other == routes.end())
-            continue;
-        auto& suspendedBy = other->second.suspendedBy;
+        auto& suspendedBy = routes.at(i).suspendedBy;
         suspendedBy.erase(id);
 
         if(routeToRemove.suspendedBy.empty() == false)
@@ -259,7 +236,7 @@ void audioPath_release(const pathId id)
             if(suspendedBy.empty())
             {
                 activePaths.insert(i);
-                other->second.path.open();
+                routes.at(i).path.open();
             }
         }
     }

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -20,16 +20,12 @@
 #include <errno.h>
 #include "core/dsp.h"
 #include "hwconfig.h"
-#ifdef CONFIG_ROGER_BEEP
-#include <math.h>
-#include "core/roger_beep.h"
-#endif
-#ifdef CONFIG_REPLAY
-#include "core/replay.h"
-#include "rtx/rtx.h"
-#ifdef CONFIG_TETRA_CALLREC
-#include "protocols/TETRA/TetraCallRec.h"
-#endif
+
+#ifdef __ZEPHYR__
+#include <zephyr/sys/printk.h>
+#define CODEC_DBG(...) printk("[codec] " __VA_ARGS__)
+#else
+#define CODEC_DBG(...) do { } while (0)
 #endif
 
 #define BUF_SIZE 4
@@ -133,13 +129,15 @@ int codec_popFrame(uint8_t *frame, const bool blocking)
 
     // Blocking call: wait until some data is pushed
     pthread_mutex_lock(&data_mutex);
-    while ((numElements == 0) && running) {
+    while (numElements == 0) {
+        // The codec thread may have exited on its own (stream error, path
+        // closed): nobody would ever signal the condition, so bail out
+        // instead of blocking the caller forever.
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
         pthread_cond_wait(&wakeup_cond, &data_mutex);
-    }
-    if (numElements == 0) {
-        // The encoder stopped while this waited
-        pthread_mutex_unlock(&data_mutex);
-        return -EPERM;
     }
 
     element = dataBuffer[readPos];
@@ -171,6 +169,10 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     // Blocking call: wait until there is some free space
     pthread_mutex_lock(&data_mutex);
     while (numElements >= BUF_SIZE) {
+        if (running == false) {
+            pthread_mutex_unlock(&data_mutex);
+            return -EPERM;
+        }
         pthread_cond_wait(&wakeup_cond, &data_mutex);
     }
 
@@ -183,83 +185,28 @@ int codec_pushFrame(const uint8_t *frame, const bool blocking)
     return 0;
 }
 
-#ifdef CONFIG_ROGER_BEEP
-/* Tones encoded in place of the microphone, a 20 ms frame each
- * (codec_sendTones()) */
-static uint16_t tones[ROGER_BEEP_MAX_FRAMES];
-static volatile size_t tonesN;
-static volatile size_t tonesAt;
-
-void codec_sendTones(const uint16_t *hz, size_t n)
-{
-    if (n > ROGER_BEEP_MAX_FRAMES)
-        n = ROGER_BEEP_MAX_FRAMES;
-    pthread_mutex_lock(&data_mutex);
-    memcpy(tones, hz, n * sizeof(hz[0]));
-    tonesAt = 0;
-    tonesN = n;
-    pthread_mutex_unlock(&data_mutex);
-}
-
-bool codec_tonesDone(void)
-{
-    /* No encoder, nothing will take them */
-    return !running || (tonesAt >= tonesN);
-}
-
-/** The next tone frame over the microphone's samples, if one is due */
-static void toneFrame(int16_t *pcm, size_t n)
-{
-    static float phase;
-    pthread_mutex_lock(&data_mutex);
-    bool due = tonesAt < tonesN;
-    uint16_t hz = due ? tones[tonesAt++] : 0;
-    pthread_mutex_unlock(&data_mutex);
-    if (!due)
-        return;
-    /* About a third of full scale, as loud as speech after the gain */
-    for (size_t i = 0; i < n; i++) {
-        pcm[i] = (hz == 0) ? 0 : (int16_t)(10000.0f * sinf(phase));
-        phase += 2.0f * 3.14159265f * (float)hz / 8000.0f;
-        if (phase > 2.0f * 3.14159265f)
-            phase -= 2.0f * 3.14159265f;
-    }
-}
-#endif
-
 /*
- * Codec2's state at 3200 bit/s takes about 31 kB, 35 kB at the first frame,
- * in blocks of up to 5.4 kB. codec2_create() asserts, halting the radio,
- * when an allocation inside it fails: check there is room first, in pieces
- * of that size (one block of all of it may not be free even when there is
- * room), and run without voice if not.
+ * Rough measure of the heap left: the largest of a few block sizes that can
+ * still be allocated. Used only for the diagnostic traces.
  */
-#define CODEC2_PROBE_BLOCK (6 * 1024)
-#define CODEC2_PROBE_BLOCKS 6
-
-static struct CODEC2 *createCodec(void)
+static unsigned heapProbe(void)
 {
-    void *probe[CODEC2_PROBE_BLOCKS];
-    int got = 0;
-    while (got < CODEC2_PROBE_BLOCKS) {
-        probe[got] = malloc(CODEC2_PROBE_BLOCK);
-        if (probe[got] == NULL)
-            break;
-        got++;
+    static const unsigned sizes[] = { 131072, 98304, 65536, 49152, 32768,
+                                      24576, 16384, 8192, 4096 };
+    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        void *p = malloc(sizes[i]);
+        if (p != NULL) {
+            free(p);
+            return sizes[i];
+        }
     }
-    for (int i = 0; i < got; i++)
-        free(probe[i]);
-    if (got < CODEC2_PROBE_BLOCKS) {
-        printf("codec2: not enough memory to start (%d kB free)\n",
-               got * CODEC2_PROBE_BLOCK / 1024);
-        return NULL;
-    }
-    return codec2_create(CODEC2_MODE_3200);
+    return 0;
 }
 
-/** The encoder or decoder stopped: wake a codec_popFrame() waiting */
-static void codecStopped(void)
+static void codecThreadExit(void)
 {
+    // Clear the flag under the mutex and wake up any thread blocked in
+    // codec_popFrame()/codec_pushFrame(), so it can notice the codec is gone.
     pthread_mutex_lock(&data_mutex);
     running = false;
     pthread_cond_broadcast(&wakeup_cond);
@@ -276,25 +223,31 @@ static void *encodeFunc(void *arg)
 
     // Allocate on the heap, as the stack isn't big enough for oversampling
     // above 2 or so.
+    CODEC_DBG("encode thread started\n");
     stream_sample_t *adcBuf = malloc(DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE
                                      * sizeof(stream_sample_t));
-    if (adcBuf == NULL)
+    if (adcBuf == NULL) {
+        CODEC_DBG("encode: adcBuf malloc FAILED\n");
         goto exit;
+    }
 
     iStream = audioStream_start(iPath, adcBuf,
                                 DMA_BUF_SAMPLES * CONFIG_MIC_OVERSAMPLE,
                                 8000 * CONFIG_MIC_OVERSAMPLE,
                                 STREAM_INPUT | BUF_CIRC_DOUBLE);
+    CODEC_DBG("encode: audioStream_start = %d\n", (int)iStream);
     if (iStream < 0)
         goto exit;
 
     dsp_resetState(dcBlock);
     dsp_resetState(decimator);
-    codec2 = createCodec();
+    codec2 = codec2_create(CODEC2_MODE_3200);
     if (codec2 == NULL) {
+        CODEC_DBG("encode: codec2_create FAILED (out of memory?)\n");
         audioStream_terminate(iStream);
         goto exit;
     }
+    CODEC_DBG("encode: codec2 ready\n");
 
     while (reqStop == false) {
         // Invalid audio path, quit
@@ -327,9 +280,6 @@ static void *encodeFunc(void *arg)
         // first half and then the second one, sequentially.
         // Data ready flag is rised once all the 16 bytes contain new data.
         uint64_t frame = 0;
-#ifdef CONFIG_ROGER_BEEP
-        toneFrame((int16_t *)audio.data, outIdx);
-#endif
         codec2_encode(codec2, ((uint8_t *)&frame), audio.data);
 
         pthread_mutex_lock(&data_mutex);
@@ -362,7 +312,7 @@ exit:
     if (reqStop == false)
         pthread_detach(pthread_self());
 
-    codecStopped();
+    codecThreadExit();
     return NULL;
 }
 
@@ -379,17 +329,11 @@ static void *decodeFunc(void *arg)
                                 STREAM_OUTPUT | BUF_CIRC_DOUBLE);
     if (oStream < 0) {
         pthread_detach(pthread_self());
-        running = false;
+        codecThreadExit();
         return NULL;
     }
 
-    codec2 = createCodec();
-    if (codec2 == NULL) {
-        audioStream_stop(oStream);
-        pthread_detach(pthread_self());
-        running = false;
-        return NULL;
-    }
+    codec2 = codec2_create(CODEC2_MODE_3200);
 
     // Ensure that thread start is correctly synchronized with the output
     // stream to avoid having the decode function writing in a memory area
@@ -426,14 +370,6 @@ static void *decodeFunc(void *arg)
 
         if (newData) {
             codec2_decode(codec2, audioBuf, ((uint8_t *)&frame));
-#ifdef CONFIG_REPLAY
-            // M17 speech kept for the instant replay and the call history
-            replay_record(OPMODE_M17, audioBuf, CODEC2_FRAME_SAMPLES);
-#endif
-#ifdef CONFIG_TETRA_CALLREC
-            // And saved as received, with the calls of the other modes
-            callRec_codec2((const uint8_t *)&frame);
-#endif
 
 #ifdef PLATFORM_MD3x0
             // Bump up volume a little bit, as on MD3x0 is quite low
@@ -457,15 +393,17 @@ static void *decodeFunc(void *arg)
     if (reqStop == false)
         pthread_detach(pthread_self());
 
-    running = false;
+    codecThreadExit();
     return NULL;
 }
 
 static bool startThread(const pathId path, void *(*func)(void *))
 {
     // Bad incoming path
-    if (audioPath_getStatus(path) != PATH_OPEN)
+    if (audioPath_getStatus(path) != PATH_OPEN) {
+        CODEC_DBG("start: path %d not open\n", (int)path);
         return false;
+    }
 
     // Handle access contention when starting the codec thread to ensure that
     // only one call at a time can effectively start the thread.
@@ -500,6 +438,10 @@ static bool startThread(const pathId path, void *(*func)(void *))
 
     pthread_attr_init(&codecAttr);
 
+#ifdef __ZEPHYR__
+    void *codec_thread_stack = NULL;
+#endif
+
 #if defined(_MIOSIX)
     // Set stack size of CODEC2 thread to 16kB.
     pthread_attr_setstacksize(&codecAttr, CODEC2_THREAD_STKSIZE);
@@ -508,24 +450,28 @@ static bool startThread(const pathId path, void *(*func)(void *))
     struct sched_param param;
     param.sched_priority = THREAD_PRIO_HIGH;
     pthread_attr_setschedparam(&codecAttr, &param);
-#elif defined(__ZEPHYR__) && defined(CONFIG_CODEC2_STACK_SECTION)
-    // A fixed stack in that section (on the C62, PSRAM): taken from the heap
-    // it left too little there for codec2_create()
-    static uint8_t codec_thread_stack[CODEC2_THREAD_STKSIZE]
-        __attribute__((section(CONFIG_CODEC2_STACK_SECTION), aligned(8)));
-    pthread_attr_setstack(&codecAttr, codec_thread_stack,
-                          CODEC2_THREAD_STKSIZE);
 #elif defined(__ZEPHYR__)
     // Allocate and set the stack for CODEC2 thread
-    void *codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
+    CODEC_DBG("start: heap can still give at least %u bytes\n", heapProbe());
+    codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
+    CODEC_DBG("start: stack malloc = %p\n", codec_thread_stack);
+    if (codec_thread_stack == NULL) {
+        running = false;
+        return false;
+    }
     pthread_attr_setstack(&codecAttr, codec_thread_stack,
                           CODEC2_THREAD_STKSIZE);
 #endif
 
     // Start thread
     int ret = pthread_create(&codecThread, &codecAttr, func, &audioPath);
-    if (ret < 0)
+    CODEC_DBG("start: pthread_create = %d\n", ret);
+    if (ret != 0) {
         running = false;
+#ifdef __ZEPHYR__
+        free(codec_thread_stack);
+#endif
+    }
 
     return running;
 }
@@ -536,7 +482,7 @@ static void stopThread()
     pthread_join(codecThread, NULL);
     running = false;
 
-#if defined(__ZEPHYR__) && !defined(CONFIG_CODEC2_STACK_SECTION)
+#ifdef __ZEPHYR__
     void *addr;
     size_t size;
 

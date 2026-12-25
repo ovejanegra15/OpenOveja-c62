@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -12,9 +12,6 @@
 static long long keyTs[KBD_NUM_KEYS]; // Timestamp of each keypress
 static uint32_t longPressSent;        // Flags to manage long-press events
 static keyboard_t prevKeys = 0;       // Previous keyboard status
-#ifdef CONFIG_KEY_REPEAT
-static long long repeatTs;            // Last long-press or repeat event
-#endif
 
 bool input_scanKeyboard(kbd_msg_t *msg)
 {
@@ -55,28 +52,8 @@ bool input_scanKeyboard(kbd_msg_t *msg)
                 msg->keys = keys;
                 kbd_event = true;
                 longPressSent |= mask;
-#ifdef CONFIG_KEY_REPEAT
-                repeatTs = now;
-#endif
             }
         }
-
-#ifdef CONFIG_KEY_REPEAT
-        // Up or down alone, held past its long-press: repeat it
-        if (!kbd_event && ((keys == KEY_UP) || (keys == KEY_DOWN))
-            && ((longPressSent & keys) != 0)) {
-            long long held = now - keyTs[__builtin_ctz(keys)];
-            long long period = (held >= input_repeatFastAfterMs) ?
-                                   input_repeatFastMs :
-                                   input_repeatSlowMs;
-            if ((now - repeatTs) >= period) {
-                msg->repeat = 1;
-                msg->keys = keys;
-                kbd_event = true;
-                repeatTs = now;
-            }
-        }
-#endif
     }
 
     prevKeys = keys;

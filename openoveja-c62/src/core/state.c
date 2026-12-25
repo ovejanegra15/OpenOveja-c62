@@ -1,12 +1,9 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#ifdef CONFIG_CHEDITS
-#include "core/chedits.h"
-#endif
 #include "core/ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -21,51 +18,15 @@
 #ifdef CONFIG_NVM_SAVE_ON_CHANGE
 #include "core/crc.h"
 #endif
-#ifdef CONFIG_VOX
-#include "core/vox.h"
-#endif
 
 state_t state;
 pthread_mutex_t state_mutex;
 static long long int lastUpdate = 0;
 
 // Commonly used frequency steps, expressed in Hz
-const uint32_t freq_steps[] = { 1000,  5000,  6250,  7500,  10000, 12500,
+const uint32_t freq_steps[] = { 1000,  5000,  6250,  10000, 12500,
                                 15000, 20000, 25000, 50000, 100000 };
 const size_t n_freq_steps = sizeof(freq_steps) / sizeof(freq_steps[0]);
-
-/*
- * Settings loaded from flash are brought back into range: a field written
- * by another firmware, or by an older layout, must not leave a menu or the
- * receiver with a value it cannot handle. After Ultra62 (ralfstingervip).
- */
-static void state_sanitiseSettings(void)
-{
-    settings_t *s = &state.settings;
-
-    if (s->brightness > 100)
-        s->brightness = 100;
-    if (s->sqlLevel > 15)
-        s->sqlLevel = 15;
-    if ((s->utc_timezone < -24) || (s->utc_timezone > 28))
-        s->utc_timezone = 0;
-#ifdef CONFIG_VOX
-    if (s->voxLevel > VOX_LEVELS)
-        s->voxLevel = 0;
-    if (s->voxDelay >= VOX_DELAYS)
-        s->voxDelay = 1;
-#endif
-#ifdef CONFIG_DMR_RX
-    if (s->dmrColourCode > 16)
-        s->dmrColourCode = 0;
-#endif
-    if (s->dmrTxCc > 16)
-        s->dmrTxCc = 0;
-
-    s->callsign[sizeof(s->callsign) - 1] = '\0';
-    s->m17_dest[sizeof(s->m17_dest) - 1] = '\0';
-    s->M17_meta_text[sizeof(s->M17_meta_text) - 1] = '\0';
-}
 
 void state_init()
 {
@@ -77,21 +38,7 @@ void state_init()
      */
     if (nvm_readSettings(&state.settings) < 0) {
         state.settings = default_settings;
-        settings_defaultKeys(&state.settings);
     }
-
-#ifdef CONFIG_P25_TX
-    /*
-     * P25 transmit's talkgroup and radio ID, not set yet: start from DMR's
-     * (Settings > DMR), copied once. They are separate settings from then
-     * on; with DMR's not set either they stay 0, the built-in ones.
-     */
-    if ((state.settings.p25TxTg == 0) && (state.settings.dmrTxTg != 0)
-        && (state.settings.dmrTxTg <= 65535u))
-        state.settings.p25TxTg = (uint16_t)state.settings.dmrTxTg;
-    if ((state.settings.p25TxId == 0) && (state.settings.dmrTxId != 0))
-        state.settings.p25TxId = state.settings.dmrTxId & 0xFFFFFFu;
-#endif
 
     /*
      * Try loading VFO configuration from nonvolatile memory and default to sane
@@ -100,17 +47,6 @@ void state_init()
     if (nvm_readVfoChannelData(&state.channel) < 0) {
         state.channel = cps_getDefaultChannel();
     }
-
-    /*
-     * The VFO is stored from the current channel, maybe a receive-only one
-     * of a channel list: the VFO itself can always transmit
-     */
-    state.channel.rx_only = 0;
-
-#ifdef CONFIG_CHEDITS
-    /* The memory channels' edits (core/chedits.h) */
-    chedits_init();
-#endif
 
 /*
      * Initialise remaining fields
@@ -128,34 +64,12 @@ void state_init()
     state.rtxStatus = RTX_OFF;
     state.emergency = false;
     state.txDisable = false;
-    state.txTimedOut = false;
-    state.dwOnB = false;
-    state.step_index = 5; // Default frequency step 12.5kHz
+    state.step_index = 4; // Default frequency step 12.5kHz
 
-    state_sanitiseSettings();
-}
-
-/**
- * The channel stored as the VFO: the one in use, or in T mode the cell it
- * was last received on (state.tetraCellHz).
- */
-static channel_t vfoToStore(void)
-{
-    channel_t vfo = state.channel;
-    /* On a memory channel (state.channel_number), the VFO is kept apart */
-    if ((state.channel_number != 0)
-        && (state.vfo_channel.rx_frequency != 0)) {
-        vfo = state.vfo_channel;
-        return vfo;
+    // Force brightness field to be in range 0 - 100
+    if (state.settings.brightness > 100) {
+        state.settings.brightness = 100;
     }
-#ifdef CONFIG_TETRA
-    if ((vfo.mode == OPMODE_TETRA) && (state.tetraCellHz != 0)) {
-        vfo.rx_frequency = state.tetraCellHz;
-        vfo.tx_frequency = state.tetraCellHz;
-        vfo.name[0] = '\0';
-    }
-#endif
-    return vfo;
 }
 
 void state_terminate()
@@ -165,8 +79,7 @@ void state_terminate()
         state.settings.brightness = 5;
     }
 
-    channel_t vfo = vfoToStore();
-    nvm_writeSettingsAndVfo(&state.settings, &vfo);
+    nvm_writeSettingsAndVfo(&state.settings, &state.channel);
     pthread_mutex_destroy(&state_mutex);
 }
 
@@ -177,7 +90,6 @@ void state_terminate()
  */
 #define SAVE_CHECK_MS 1000
 #define SAVE_DELAY_MS 5000
-#define SAVE_QUICK_MS 1000  /* After state_requestQuickSave() */
 #define SAVE_RETRY_MS 60000 /* After a failed save */
 
 uint32_t state_nvmSaves;
@@ -186,18 +98,11 @@ static uint32_t pendingCrc; /* Changed contents waiting to settle */
 static long long pendingSince;
 static long long lastCheck;
 static bool crcKnown;
-static volatile bool quickSaveReq;
-
-void state_requestQuickSave()
-{
-    quickSaveReq = true;
-}
 
 static void saveOnChange()
 {
     long long now = getTick();
-    bool quick = quickSaveReq;
-    if (!quick && (now - lastCheck) < SAVE_CHECK_MS)
+    if ((now - lastCheck) < SAVE_CHECK_MS)
         return;
     lastCheck = now;
 
@@ -205,9 +110,8 @@ static void saveOnChange()
     channel_t vfo;
     pthread_mutex_lock(&state_mutex);
     settings = state.settings;
-    vfo = vfoToStore();
+    vfo = state.channel;
     pthread_mutex_unlock(&state_mutex);
-    vfo.rx_only = 0; /* As at state_init() */
 
     // Never store a brightness of 0, as in state_terminate()
     if (settings.brightness == 0)
@@ -220,19 +124,16 @@ static void saveOnChange()
         crcKnown = true;
         return;
     }
-    if (crc == savedCrc) {
-        quickSaveReq = false;
+    if (crc == savedCrc)
         return;
-    }
     if (crc != pendingCrc) {
         pendingCrc = crc;
         pendingSince = now;
         return;
     }
-    if ((now - pendingSince) < (quick ? SAVE_QUICK_MS : SAVE_DELAY_MS))
+    if ((now - pendingSince) < SAVE_DELAY_MS)
         return;
 
-    quickSaveReq = false;
     if (nvm_writeSettingsAndVfo(&settings, &vfo) == 0) {
         savedCrc = crc;
         state_nvmSaves++;
@@ -250,10 +151,6 @@ void state_task()
         return;
 
     lastUpdate = getTick();
-
-#ifdef CONFIG_CHEDITS
-    chedits_task();
-#endif
 
     pthread_mutex_lock(&state_mutex);
 
@@ -301,6 +198,5 @@ void state_task()
 void state_resetSettingsAndVfo()
 {
     state.settings = default_settings;
-    settings_defaultKeys(&state.settings);
     state.channel = cps_getDefaultChannel();
 }
