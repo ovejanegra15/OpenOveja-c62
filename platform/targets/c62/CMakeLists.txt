@@ -88,7 +88,7 @@ option(C62_P25 "P25 receive mode" ON)
 # C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
 #   if the image does not fit, build with -DC62_DMR_VOICE=OFF.
-option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" ON)
+option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" OFF)
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
