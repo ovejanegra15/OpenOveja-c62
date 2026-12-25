@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -119,6 +119,8 @@ struct dmrDemod {
     float level, dc;
 
     bool inverted;
+    uint8_t slotOnly; /**< Direct mode syncs searched: 0 both timeslots, 1 or 2
+                           only that one (a call in both slots) */
     struct dmrBurst burst; /**< The one being handed over (off the stack) */
     dmrDemodBurstFn onBurst;
     void *user;
@@ -152,6 +154,13 @@ void dmrDemod_process(struct dmrDemod *d, const int16_t *samples, unsigned n);
  * samples.
  */
 void dmrDemod_setInverted(struct dmrDemod *d, bool inverted);
+
+/**
+ * Direct mode (TDMA) calls sent in both timeslots alternate two syncs every
+ * 30 ms; the demodulator follows one. Set which: 1 or 2, or 0 for the first
+ * heard. Effective at the next search (unlocked).
+ */
+void dmrDemod_setSlotOnly(struct dmrDemod *d, uint8_t slot);
 
 /**
  * @return true while locked to a signal's bursts.

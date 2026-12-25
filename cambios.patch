@@ -1,6 +1,6 @@
 diff -ruN a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt	2026-12-23 19:17:40.773012475 +0000
-+++ b/CMakeLists.txt	2026-12-23 19:18:11.066260154 +0000
++++ b/CMakeLists.txt	2026-12-25 10:16:12.959071887 +0000
 @@ -3,8 +3,6 @@
  # SPDX-License-Identifier: GPL-3.0-or-later
  
@@ -35,9 +35,68 @@ diff -ruN a/CMakeLists.txt b/CMakeLists.txt
    message(STATUS "M17: AES-256 encryption ENABLED")
  else()
    message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
+diff -ruN a/openoveja-c62/include/core/aes.h b/openoveja-c62/include/core/aes.h
+--- a/openoveja-c62/include/core/aes.h	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/include/core/aes.h	2026-12-25 10:16:23.753576891 +0000
+@@ -0,0 +1,55 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#ifndef OPENRTX_AES_H
++#define OPENRTX_AES_H
++
++#include <stdint.h>
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * AES-128 and AES-256 (FIPS-197), with an OFB keystream generator used for
++ * P25 and DMR voice privacy. No decryption primitive is provided: this radio
++ * only enciphers its own transmissions, with a key the operator sets.
++ *
++ * The block cipher and key schedule follow FIPS-197; the S-box and round
++ * constants are the standard tables. Verified against the FIPS-197 and
++ * NIST SP 800-38A known-answer vectors in tests/unit/aes.cpp.
++ */
++
++#define AES_BLOCK_BYTES 16
++
++/** Key sizes, in bytes. */
++#define AES_128_KEY_BYTES 16
++#define AES_256_KEY_BYTES 32
++
++/**
++ * Output-feedback keystream: E(iv), E(E(iv)), ... concatenated.
++ *
++ * Standard OFB with a full 16-byte feedback block: block 0 is the cipher of
++ * the IV, each next block the cipher of the one before. XOR the output over
++ * the plaintext to encrypt (or over the ciphertext to decrypt).
++ *
++ * @param key: the key.
++ * @param keyBytes: AES_128_KEY_BYTES or AES_256_KEY_BYTES; else nothing is
++ *                  written.
++ * @param iv: the 16-byte initialisation vector.
++ * @param out: destination for nblocks * 16 bytes.
++ * @param nblocks: keystream blocks wanted.
++ */
++void aes_ofbKeystream(const uint8_t *key, size_t keyBytes,
++                      const uint8_t iv[AES_BLOCK_BYTES], uint8_t *out,
++                      unsigned nblocks);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* OPENRTX_AES_H */
 diff -ruN a/openoveja-c62/include/core/settings.h b/openoveja-c62/include/core/settings.h
 --- a/openoveja-c62/include/core/settings.h	2026-12-23 19:17:40.780089524 +0000
-+++ b/openoveja-c62/include/core/settings.h	2026-12-23 19:19:19.925018591 +0000
++++ b/openoveja-c62/include/core/settings.h	2026-12-25 10:16:13.169548267 +0000
 @@ -92,13 +92,15 @@
      false,                        // Update RTC with GPS
      "OpenOveja-c62",                    // Default M17 meta text
@@ -56,9 +115,2247 @@ diff -ruN a/openoveja-c62/include/core/settings.h b/openoveja-c62/include/core/s
 -
 +
 +
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrCrypt.h b/openoveja-c62/include/protocols/DMR/DmrCrypt.h
+--- a/openoveja-c62/include/protocols/DMR/DmrCrypt.h	2026-12-23 19:17:40.781129385 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrCrypt.h	2026-12-25 10:16:13.417549653 +0000
+@@ -25,10 +25,13 @@
+  */
+ 
+ #define DMR_CRYPT_ALG_RC4 0x21 /**< PI header algorithm: DMRA RC4 */
++#define DMR_CRYPT_ALG_AES256 0x25 /**< PI header algorithm: DMRA AES-256 */
+ #define DMR_CRYPT_MFID 0x10    /**< PI header manufacturer: DMRA */
+ #define DMR_CRYPT_KEY_BYTES 5
++#define DMR_CRYPT_AES_KEY_BYTES 32 /**< AES-256 key */
+ #define DMR_CRYPT_FRAMES 18    /**< AMBE+2 frames in a superframe */
+ #define DMR_CRYPT_DROP 256     /**< Keystream bytes dropped */
++#define DMR_CRYPT_AES_STREAM 144 /**< Keystream bytes used in a superframe */
+ 
+ /*
+  * Motorola Basic Privacy (MOTOTRBO): not encryption but a scrambler, one of
+@@ -69,6 +72,44 @@
+ void dmrCrypt_frame(const uint8_t key[DMR_CRYPT_KEY_BYTES], uint32_t mi,
+                     unsigned frame, char ambeD[49]);
+ 
++/*
++ * DMRA AES-256 voice privacy (algorithm 0x25, MFID 0x10), as live DMR AES
++ * radios do it and DSD-neo decodes it (crypto/dmr_mi.c, dsd_mbe.c). The
++ * 16-byte AES IV is the 32-bit MI big-endian then 96 bits from the LFSR
++ * x^32 + x^22 + x^2 + x + 1 seeded with the MI. AES-256-OFB gives 10 blocks
++ * (160 bytes); the first block is dropped and the next 144 bytes
++ * (DMR_CRYPT_AES_STREAM) are the keystream. Frame f of the superframe (0 to
++ * 17) XORs the 49 vocoder bits with keystream bits [56*(f+1), 56*(f+1)+49),
++ * most significant bit first. Each next superframe steps the MI through the
++ * same LFSR 32 times. Known key only; this radio encrypts its own traffic.
++ */
++
++/**
++ * @param mi: a superframe's MI.
++ * @return the next superframe's (the AES LFSR, 32 steps).
++ */
++uint32_t dmrCrypt_aesNextMi(uint32_t mi);
++
++/**
++ * The AES-256 keystream for one superframe.
++ *
++ * @param key: the 32-byte AES-256 key.
++ * @param mi: the superframe's MI.
++ * @param stream: destination, DMR_CRYPT_AES_STREAM bytes.
++ */
++void dmrCrypt_aesKeystream(const uint8_t key[DMR_CRYPT_AES_KEY_BYTES],
++                           uint32_t mi, uint8_t stream[DMR_CRYPT_AES_STREAM]);
++
++/**
++ * Encrypt (or decrypt, the same) one AMBE+2 frame's 49 bits with AES-256.
++ *
++ * @param stream: the superframe keystream from dmrCrypt_aesKeystream().
++ * @param frame: the frame in the superframe, 0 to 17.
++ * @param ambeD: the 49 bits, one per char, XORed in place.
++ */
++void dmrCrypt_aesFrame(const uint8_t stream[DMR_CRYPT_AES_STREAM],
++                       unsigned frame, char ambeD[49]);
++
+ /**
+  * Scramble or descramble (the same) one AMBE+2 frame's 49 bits with
+  * Motorola Basic Privacy. An index of 0 or above DMR_CRYPT_BP_KEYS leaves
+@@ -79,6 +120,57 @@
+  */
+ void dmrCrypt_bpFrame(uint8_t keyIndex, char ambeD[49]);
+ 
++/*
++ * Hytera Basic Privacy (HBP): a repeating keystream, not a cipher. The key,
++ * 40, 128 or 256 bits (10, 32 or 64 hex digits, 5, 16 or 32 bytes), is read
++ * most significant bit first and repeated over a superframe's 18 AMBE+2
++ * frames: frame f (0 to 17) XORs its 49 vocoder bits with the repeated key
++ * bits [49 f, 49 f + 49), the pattern restarting with each superframe, not
++ * with each frame. No MI and no PI header: the call is marked only by the
++ * privacy flag of its link control with Hytera's feature set ID 0x68 and no
++ * key ID. A received frame equal to AMBE+2's default silence vector is left
++ * alone (Hytera sends it unencrypted). Known key only. As DSD-FME decodes it
++ * (lwvmobile/dsd-fme, src/dsd_mbe.c, "Hytera BP") and DSD-neo (arancormonk/
++ * dsd-neo, src/crypto/crypt-etc.c, hytera_bp_apply_frame49(), tests/core/
++ * test_core_hytera_bp_silence.c).
++ */
++#define DMR_CRYPT_HBP_FID 0x68 /**< Link control feature set ID of Hytera */
++#define DMR_CRYPT_HBP_MAX_BYTES 32 /**< The longest key, 256 bits */
++
++/**
++ * @param len: a key's length in bytes.
++ * @return true for a Hytera Basic Privacy key length: 5, 16 or 32.
++ */
++bool dmrCrypt_hbpKeyLen(unsigned len);
++
++/**
++ * Scramble or descramble (the same) one AMBE+2 frame's 49 bits with Hytera
++ * Basic Privacy.
++ *
++ * @param key: the key, most significant byte first.
++ * @param keyLen: its length, 5, 16 or 32 bytes; anything else leaves the
++ * bits untouched.
++ * @param frame: the frame in the superframe, 0 to 17 (above is 17).
++ * @param skipSilence: leave a frame equal to AMBE+2's silence vector alone
++ * (when receiving).
++ * @param ambeD: the 49 bits, one per char, XORed in place.
++ * @return true if the bits were changed.
++ */
++bool dmrCrypt_hbpFrame(const uint8_t *key, unsigned keyLen, unsigned frame,
++                       bool skipSilence, char ambeD[49]);
++
++/**
++ * A Hytera Basic Privacy key from text: exactly 10, 32 or 64 hex digits.
++ *
++ * @param text: the digits.
++ * @param key: destination, DMR_CRYPT_HBP_MAX_BYTES.
++ * @param keyLen: destination, 5, 16 or 32.
++ * @return false if the text is not such a key.
++ */
++bool dmrCrypt_parseHbpKey(const char *text,
++                          uint8_t key[DMR_CRYPT_HBP_MAX_BYTES],
++                          uint8_t *keyLen);
++
+ /**
+  * A key from text: hex digits, at most 10; fewer are taken as the low
+  * digits of the 40-bit number (12345678 is 0012345678).
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrDemod.h b/openoveja-c62/include/protocols/DMR/DmrDemod.h
+--- a/openoveja-c62/include/protocols/DMR/DmrDemod.h	2026-12-23 19:17:40.781139409 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrDemod.h	2026-12-25 10:16:13.417635756 +0000
+@@ -119,6 +119,8 @@
+     float level, dc;
+ 
+     bool inverted;
++    uint8_t slotOnly; /**< Direct mode syncs searched: 0 both timeslots, 1 or 2
++                           only that one (a call in both slots) */
+     struct dmrBurst burst; /**< The one being handed over (off the stack) */
+     dmrDemodBurstFn onBurst;
+     void *user;
+@@ -154,6 +156,13 @@
+ void dmrDemod_setInverted(struct dmrDemod *d, bool inverted);
+ 
+ /**
++ * Direct mode (TDMA) calls sent in both timeslots alternate two syncs every
++ * 30 ms; the demodulator follows one. Set which: 1 or 2, or 0 for the first
++ * heard. Effective at the next search (unlocked).
++ */
++void dmrDemod_setSlotOnly(struct dmrDemod *d, uint8_t slot);
++
++/**
+  * @return true while locked to a signal's bursts.
+  */
+ bool dmrDemod_locked(const struct dmrDemod *d);
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrLink.h b/openoveja-c62/include/protocols/DMR/DmrLink.h
+--- a/openoveja-c62/include/protocols/DMR/DmrLink.h	2026-12-23 19:17:40.781161469 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrLink.h	2026-12-25 10:16:13.417815776 +0000
+@@ -115,6 +115,7 @@
+             uint8_t colourCode;
+             uint8_t dataType;
+             uint8_t csbko; /**< CSBK opcode, for DMR_DT_CSBK */
++            uint8_t fid;   /**< Its feature set ID: 0 standard */
+             bool crcOk;    /**< CSBK CRC passed */
+         } data;
+         struct {
+@@ -153,6 +154,7 @@
+     uint8_t alg;         /**< PI header algorithm */
+     uint8_t keyId;       /**< PI header key ID */
+     uint32_t mi;
++    uint32_t miAt;       /**< Sample count of the superframe mi is for */
+     struct dmrAlias alias; /**< Talker alias of the call, so far */
+     bool active;         /**< A call is on */
+     uint32_t lastActive; /**< Burst index of the call's last burst */
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrMod.h b/openoveja-c62/include/protocols/DMR/DmrMod.h
+--- a/openoveja-c62/include/protocols/DMR/DmrMod.h	2026-12-23 19:17:40.781171408 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrMod.h	2026-12-25 10:16:13.417893016 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -7,6 +7,7 @@
+ #ifndef OPENRTX_DMR_MOD_H
+ #define OPENRTX_DMR_MOD_H
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ 
+ #ifdef __cplusplus
+@@ -26,6 +27,7 @@
+ #define DMR_MOD_SPS 10
+ #define DMR_MOD_PERIOD_SYMBOLS 288 /* 60 ms */
+ #define DMR_MOD_PERIOD_SAMPLES (DMR_MOD_PERIOD_SYMBOLS * DMR_MOD_SPS)
++#define DMR_MOD_SLOT_SYMBOLS 144 /* 30 ms: a timeslot */
+ #define DMR_MOD_TAPS 81
+ 
+ struct dmrMod {
+@@ -33,9 +35,20 @@
+     float gain;     /**< Sample value of a +3 symbol, sustained */
+     int8_t hist[8]; /**< Last symbols of the previous period */
+     uint32_t prbs;  /**< Filler generator */
++    bool pulsed;    /**< Filler is silence: the carrier is keyed off then */
+ };
+ 
+ /**
++ * Pulsed transmit (C62_DMR_TX_PULSED): the filler after the burst is zero
++ * symbols, not pseudo-random ones, for a transmitter that is switched off
++ * there (DmrPulse.h). The burst is the same.
++ */
++static inline void dmrMod_setPulsed(struct dmrMod *m, bool pulsed)
++{
++    m->pulsed = pulsed;
++}
++
++/**
+  * Initialise.
+  *
+  * @param m: modulator.
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrPulse.h b/openoveja-c62/include/protocols/DMR/DmrPulse.h
+--- a/openoveja-c62/include/protocols/DMR/DmrPulse.h	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrPulse.h	2026-12-25 10:16:13.417968161 +0000
+@@ -0,0 +1,145 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#ifndef OPENRTX_DMR_PULSE_H
++#define OPENRTX_DMR_PULSE_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Pulsed DMR transmit (C62_DMR_TX_PULSED): a mobile keys its carrier only
++ * during its own timeslot (ETSI TS 102 361-1: a 30 ms slot, 27.5 ms of
++ * burst with a guard at each end). The modulator (DmrMod.h) makes one
++ * 60 ms period of the burst and then silence; this is when, in the
++ * period's own time (0 at its first sample at the transmitter's input),
++ * the power amplifier is keyed on and off.
++ */
++
++/**
++ * First symbol's leading edge in the modulator's output, samples: the
++ * filter's 40-sample delay less half a symbol (DmrMod.c).
++ */
++#define DMR_PULSE_FIRST_EDGE_SAMPLE 35
++/** The burst: 132 symbols at 10 samples */
++#define DMR_PULSE_BURST_SAMPLES 1320
++/** A switch later than this after its time counts as late, us */
++#define DMR_PULSE_LATE_US 200
++/** Longest guard accepted, us (the slot has 1250 us each side) */
++#define DMR_PULSE_GUARD_MAX_US 10000
++
++struct dmrPulseTimes {
++    int32_t onUs;  /**< Keyed on, from the period's start (may be < 0) */
++    int32_t offUs; /**< Keyed off */
++};
++
++/**
++ * When to key on and off for one period.
++ *
++ * @param t: the times.
++ * @param offsetUs: added to both, for the transmitter's delay beyond what
++ * the audio path reports (negative: earlier).
++ * @param guardUs: on this long before the first symbol, off this long after
++ * the last, limited to DMR_PULSE_GUARD_MAX_US.
++ */
++void dmrPulse_times(struct dmrPulseTimes *t, int32_t offsetUs,
++                    uint32_t guardUs);
++
++/*
++ * Soft edges (C62_DMR_TX_RAMP): the amplifier's bias is stepped along a
++ * raised cosine through the guard before the first symbol and after the
++ * last, instead of the amplifier going on and off in one step (the hard
++ * edge spreads sideways as thin streaks on a waterfall). The steps lie
++ * wholly inside the guards, never over a symbol.
++ */
++
++/** Most steps in a ramp */
++#define DMR_PULSE_RAMP_MAX_STEPS 10
++/** The bias is set to zero this long before the amplifier is keyed, us */
++#define DMR_PULSE_RAMP_PRE_US 100
++/** Most events one period needs: the key on and off, the zero, 2 ramps */
++#define DMR_PULSE_MAX_EVENTS (3 + 2 * DMR_PULSE_RAMP_MAX_STEPS)
++
++enum dmrPulseKind {
++    DMR_PULSE_PA_ON,  /**< Key the amplifier */
++    DMR_PULSE_PA_OFF, /**< Unkey it */
++    DMR_PULSE_BIAS,   /**< Set the amplifier bias to level */
++};
++
++struct dmrPulseEvent {
++    int32_t us;   /**< From the period's start, as dmrPulseTimes */
++    uint8_t kind; /**< enum dmrPulseKind */
++    uint8_t level;
++};
++
++/**
++ * @return step k of n of a rising raised-cosine ramp to full, 0 at k = 0.
++ */
++uint8_t dmrPulse_rampLevel(unsigned k, unsigned n, uint8_t full);
++
++/**
++ * The events of one period, in order of time. With no ramp (steps 0 or
++ * rampUs 0) just the key on and off. With one: the bias to zero, the key
++ * on, the bias up in steps over the guard, then down in steps to zero
++ * over the other guard, then the key off.
++ *
++ * @param ev: where, room for DMR_PULSE_MAX_EVENTS.
++ * @param t: the key times (dmrPulse_times()).
++ * @param rampUs: the ramp's length, limited to guardUs.
++ * @param steps: levels in a ramp, limited to DMR_PULSE_RAMP_MAX_STEPS.
++ * @param guardUs: the guard the times were made with.
++ * @param full: the bias at full power.
++ * @return the number of events.
++ */
++unsigned dmrPulse_events(struct dmrPulseEvent *ev, const struct dmrPulseTimes *t,
++                         uint32_t rampUs, unsigned steps, uint32_t guardUs,
++                         uint8_t full);
++
++/** What the switches did in a call, for the log at its end */
++struct dmrPulseStats {
++    uint32_t switches; /**< Done */
++    uint32_t ons;      /**< Of them on */
++    uint32_t offs;     /**< Of them off */
++    uint32_t late;     /**< More than DMR_PULSE_LATE_US after their time */
++    uint32_t dropped;  /**< Not done: their time had long passed */
++    int32_t onMin;     /**< On, from the buffer hand-over, us */
++    int32_t onMax;
++    int32_t offMin;    /**< Off, from the buffer hand-over, us */
++    int32_t offMax;
++    uint32_t lateMax;  /**< Latest after its time, us */
++    uint32_t durMax;   /**< Longest switch (the bus transaction), us */
++    uint32_t biases;   /**< Bias steps done (C62_DMR_TX_RAMP) */
++    uint32_t biasLate; /**< Of them more than DMR_PULSE_LATE_US late */
++    uint32_t biasDurMax; /**< Longest, us */
++};
++
++/** Clear. */
++void dmrPulseStats_reset(struct dmrPulseStats *s);
++
++/**
++ * Count a switch.
++ *
++ * @param s: the statistics.
++ * @param on: on, else off.
++ * @param relUs: its time, from the buffer hand-over.
++ * @param lateUs: after the time it was meant for (0 if on time).
++ * @param durUs: how long it took.
++ */
++void dmrPulseStats_add(struct dmrPulseStats *s, int on, int32_t relUs,
++                       uint32_t lateUs, uint32_t durUs);
++
++/** Count a bias step. */
++void dmrPulseStats_addBias(struct dmrPulseStats *s, uint32_t lateUs,
++                           uint32_t durUs);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* OPENRTX_DMR_PULSE_H */
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrSpeech.h b/openoveja-c62/include/protocols/DMR/DmrSpeech.h
+--- a/openoveja-c62/include/protocols/DMR/DmrSpeech.h	2026-12-23 19:17:40.781187735 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrSpeech.h	2026-12-25 10:16:13.418022712 +0000
+@@ -105,6 +105,21 @@
+                        uint8_t keyIndex);
+ 
+ /**
++ * A DMR voice burst descrambled with Hytera Basic Privacy (DmrCrypt.h)
++ * before it is played. An unusable key passes the burst through unmodified.
++ *
++ * @param slot: timeslot 1 or 2, 0 for a single transmitter.
++ * @param bits: the burst, 264 bits, one bit per byte, polarity applied.
++ * @param soft: each bit's reliability, or NULL.
++ * @param key: the key, most significant byte first.
++ * @param keyLen: 5, 16 or 32 bytes.
++ * @param pos: the burst in the superframe, 0 (A) to 5 (F).
++ */
++void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
++                        const uint8_t *soft, const uint8_t *key,
++                        uint8_t keyLen, uint8_t pos);
++
++/**
+  * Queue one P25 Phase 1 voice frame: IMBE, 144 bits with their FEC
+  * (P25Link.h), decoded by mbelib-neo's IMBE decoder. Not saved as a call.
+  *
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrStatus.h b/openoveja-c62/include/protocols/DMR/DmrStatus.h
+--- a/openoveja-c62/include/protocols/DMR/DmrStatus.h	2026-12-23 19:17:40.781199152 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrStatus.h	2026-12-25 10:16:13.418105459 +0000
+@@ -46,6 +46,10 @@
+     enum dmrSync sync;    /**< What sent it: base station, mobile... */
+     bool ccKnown;
+     uint8_t colourCode;   /**< Of the last burst decoded */
++    /** A Tier III control channel was heard (C_ALOHA or C_BCAST, standard
++     * FID): a trunked system. Without it: a base station is Tier II (a
++     * conventional repeater), a mobile Tier I (direct mode) */
++    bool tier3;
+     long long lastData;   /**< Tick of the last data or idle burst */
+     uint8_t lastDataType; /**< Its data type */
+     uint8_t lastDataSlot;
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrTx.h b/openoveja-c62/include/protocols/DMR/DmrTx.h
+--- a/openoveja-c62/include/protocols/DMR/DmrTx.h	2026-12-23 19:17:40.781210925 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrTx.h	2026-12-25 10:16:13.418172803 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -29,6 +29,17 @@
+ #ifndef C62_DMR_TX_SRC
+ #define C62_DMR_TX_SRC 1
+ #endif
++/*
++ * C62_DMR_TX_TDMA_DIRECT: 1 sends the TDMA direct mode syncs of timeslot 1
++ * or 2, for a radio whose channel is set to dual capacity direct mode (a
++ * radio on TS1 does not play TS2); 0 (default) sends the mobile station
++ * sync, which carries no timeslot: what radios on an ordinary simplex
++ * channel decode. A Motorola R7 on a simplex channel did not decode the
++ * TDMA direct mode syncs (2026-12-20).
++ */
++#ifndef C62_DMR_TX_TDMA_DIRECT
++#define C62_DMR_TX_TDMA_DIRECT 0
++#endif
+ #define DMR_TX_ID_MAX 16777215u /**< Largest 24-bit ID */
+ 
+ /** @return the talkgroup called, from its setting (0: the built-in one) */
+@@ -49,6 +60,21 @@
+     return (setting != 0) ? (uint8_t)((setting - 1) & 0xf) : 1;
+ }
+ 
++/**
++ * @return the timeslot to send in, from the receive filter setting (0 both,
++ * 1, 2): with C62_DMR_TX_TDMA_DIRECT 2 for TS2, else 1 (Both sends TS1),
++ * without it 0, the mobile station sync with no timeslot.
++ */
++static inline uint8_t dmrTx_slot(uint8_t slotFilter)
++{
++#if C62_DMR_TX_TDMA_DIRECT
++    return (slotFilter == 2) ? 2 : 1;
++#else
++    (void)slotFilter;
++    return 0;
++#endif
++}
++
+ /** A call's link control: who calls whom */
+ struct dmrTxCall {
+     bool group;   /**< Group call, else private */
+@@ -57,6 +83,11 @@
+     bool privacy; /**< Encrypted: privacy option and the EMB's PI bit set */
+     bool basic;   /**< With privacy: Motorola Basic Privacy, the EMB's PI bit
+                        clear (as MOTOTRBO sends it; a set one is muted) */
++    uint8_t slot; /**< Sync sent: 1 or 2 TDMA direct mode timeslot, 0 the
++                       mobile station sync (no timeslot) */
++    bool hytera;  /**< With privacy: Hytera Basic Privacy, the link control's
++                       feature set ID 0x68 instead of Motorola's 0x10 (set
++                       basic too: its EMB PI bit is clear) */
+ };
+ 
+ /**
+@@ -70,9 +101,10 @@
+  * @param keyId: key ID.
+  * @param mi: message indicator.
+  * @param dst: the talkgroup or radio called.
++ * @param slot: as dmrTxCall.slot.
+  */
+ void dmrTx_piBurst(uint8_t *bits, uint8_t cc, uint8_t alg, uint8_t keyId,
+-                   uint32_t mi, uint32_t dst);
++                   uint32_t mi, uint32_t dst, uint8_t slot);
+ 
+ /**
+  * A data burst carrying the link control: the voice LC header
+@@ -105,6 +137,56 @@
+  */
+ void dmrTx_silence(uint8_t *speech);
+ 
++/** Speech frames held (160 ms), each 49 bits before the FEC */
++#define DMR_TX_SPEECH_MAX 8
++/** Frames kept in hand once the speech is under way: 60 ms */
++#define DMR_TX_SPEECH_MARGIN 3
++/** Bits of an AMBE+2 frame before its FEC */
++#define DMR_TX_AMBE_BITS 49
++/** Frames in a voice burst */
++#define DMR_TX_BURST_FRAMES 3
++
++/**
++ * The speech frames waiting for their burst. A burst takes its three frames
++ * when it is built, a period (60 ms) apart, while the encoder makes one
++ * every 20 ms and now and then one late: with no frames in hand a late one
++ * left a whole burst silent. Here a short burst (at the start, or after a
++ * late encoder) sends its silence first, its speech at the end, and keeps
++ * DMR_TX_SPEECH_MARGIN frames in hand so that the speech then runs on
++ * without a gap. The same as P25's p25TxSpeech.
++ */
++struct dmrTxSpeech {
++    uint8_t frame[DMR_TX_SPEECH_MAX][DMR_TX_AMBE_BITS]; /**< One bit a byte */
++    uint8_t head;
++    uint8_t count;
++    bool filling;          /**< No speech sent since the start or a shortage */
++    uint16_t shortBursts;  /**< Bursts padded with silence before the end */
++    uint16_t silentFrames; /**< Frames of silence sent in them */
++};
++
++/** Empty, for a new call */
++void dmrTxSpeech_reset(struct dmrTxSpeech *s);
++
++/** @return true if no more frames fit */
++bool dmrTxSpeech_full(const struct dmrTxSpeech *s);
++
++/** Add a speech frame (49 bits, one bit per byte). */
++void dmrTxSpeech_push(struct dmrTxSpeech *s,
++                      const uint8_t bits[DMR_TX_AMBE_BITS]);
++
++/**
++ * The next burst's three frames: speech, the silence where it is short.
++ *
++ * @param last: no more speech will come (the call's end): the frames left
++ * go first and silence after them, none kept back.
++ * @param silent: the silence frame, 49 bits.
++ * @param out: the three frames.
++ * @return the speech frames used, 0 to 3.
++ */
++unsigned dmrTxSpeech_burst(struct dmrTxSpeech *s, bool last,
++                           const uint8_t silent[DMR_TX_AMBE_BITS],
++                           uint8_t out[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS]);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff -ruN a/openoveja-c62/include/protocols/DMR/DmrTxVoice.h b/openoveja-c62/include/protocols/DMR/DmrTxVoice.h
+--- a/openoveja-c62/include/protocols/DMR/DmrTxVoice.h	2026-12-23 19:17:40.781220774 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrTxVoice.h	2026-12-25 10:16:13.418249761 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -30,6 +30,14 @@
+ bool dmrTxVoice_start(void);
+ 
+ /**
++ * The level of the microphone's speech in the digital modes with this
++ * encoder: after the automatic gain, so a loud or quiet voice stays even.
++ *
++ * @param steps: of 3 dB, -4 to 4; 0 the usual level.
++ */
++void dmrTxVoice_setMicGain(int8_t steps);
++
++/**
+  * Stop: the encoding thread ended, the microphone off.
+  */
+ void dmrTxVoice_stop(void);
+@@ -39,16 +47,23 @@
+  * key is given (Enhanced Privacy, DmrCrypt.h), interleaved.
+  *
+  * @param speech: 216 bits, one bit per byte, for dmrTx_voiceBurst().
+- * @param key: the 40-bit key, NULL for a clear call.
++ * @param key: the 40-bit Enhanced Privacy key, NULL for none.
++ * @param aesKey: the 32-byte AES-256 key, NULL for none; it wins over key.
+  * @param mi: with a key, the superframe's MI.
+  * @param pos: with a key, the burst in the superframe, 0 (A) to 5 (F).
+  * @param bp: Motorola Basic Privacy key index (1 to 255) to scramble with
+  * when there is no key, 0 for none.
++ * @param hbp: the Hytera Basic Privacy key to scramble with when there is no
++ * other, NULL for none (DmrCrypt.h).
++ * @param hbpLen: its bytes (5, 16 or 32), 0 for none.
+  * @return false if three frames are not ready yet (speech left untouched);
+  * with a key, DMR's silence is encrypted in their place, and it is true.
++ * Once the call's first frames went out, frames the encoder is late for are
++ * concealed (the last frame again, then DMR's silence) and it is true.
+  */
+-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
+-                      unsigned pos, uint8_t bp);
++bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
++                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
++                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen);
+ 
+ /**
+  * Start for P25 (CONFIG_P25_TX): as dmrTxVoice_start(), the speech encoded
+@@ -70,7 +85,8 @@
+  * bits (dmrVoice_packFrame()), not encrypted.
+  *
+  * @param vch: 288 bits, one bit per byte, for nxdnTx_voiceFrame().
+- * @return false if four frames are not ready yet (vch left untouched).
++ * @return false if four frames are not ready yet (vch left untouched);
++ * later in the call, late frames concealed as dmrTxVoice_burst()'s.
+  */
+ bool dmrTxVoice_frames72(uint8_t *vch);
+ 
+@@ -85,7 +101,8 @@
+  * The speech of the next D-STAR voice frame (dmrTxVoice_startDstar()): one
+  * frame encoded, its FEC added.
+  * @param bytes: 9 bytes as sent, each byte's lowest bit first.
+- * @return false if the frame is not ready yet (bytes left untouched).
++ * @return false if the frame is not ready yet (bytes left untouched);
++ * later in the call, the first late frame is the last one again.
+  */
+ bool dmrTxVoice_dstar(uint8_t bytes[9]);
+ 
+@@ -94,13 +111,14 @@
+  * mode 2 sends them (dmrTxVoice_start()).
+  * @param bits: n frames of 49 bits, one bit per byte.
+  * @param n: 1 to 5.
+- * @return false if n frames are not ready yet (bits left untouched).
++ * @return false if n frames are not ready yet (bits left untouched);
++ * later in the call, late frames concealed as dmrTxVoice_burst()'s.
+  */
+ bool dmrTxVoice_ambe49(uint8_t *bits, unsigned n);
+ 
+ /**
+  * End the speech: what the microphone has given so far is encoded, then
+- * silence, then tones sent as AMBE+2 tone frames (the roger beep).
++ * silence, then tones sent as tone frames (the roger beep).
+  * dmrTxVoice_drained() tells when all of it has been taken by
+  * dmrTxVoice_burst().
+  *
+@@ -120,8 +138,10 @@
+  * Statistics since the last start, for the log.
+  *
+  * @param frames: frames encoded.
+- * @param underruns: voice bursts sent with silence, the speech not ready.
+- * @param encodeUs: longest encode of a frame, in microseconds.
++ * @param underruns: voice bursts sent with silence or concealed, the
++ * speech not ready (P25's polls not counted: OpMode_P25 counts its own).
++ * @param encodeUs: longest encode of a frame, in microseconds, wall time
++ * (threads above the encoder's included).
+  */
+ void dmrTxVoice_stats(uint32_t *frames, uint32_t *underruns,
+                       uint32_t *encodeUs);
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Coding.h b/openoveja-c62/include/protocols/P25/P25Coding.h
+--- a/openoveja-c62/include/protocols/P25/P25Coding.h	2026-12-23 19:17:40.782003973 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Coding.h	2026-12-25 10:16:46.288999552 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Crypt.h b/openoveja-c62/include/protocols/P25/P25Crypt.h
+--- a/openoveja-c62/include/protocols/P25/P25Crypt.h	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Crypt.h	2026-12-25 10:16:46.289137866 +0000
+@@ -0,0 +1,71 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#ifndef OPENRTX_P25_CRYPT_H
++#define OPENRTX_P25_CRYPT_H
++
++#include <stdint.h>
++#include <stddef.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * P25 Phase 1 AES voice privacy (ALGID 0x84 AES-256, 0x89 AES-128), as
++ * DSD-neo decodes it (p25_lfsr.c, dsd_mbe.c). Known key only: this radio
++ * encrypts its own transmissions with a key the operator sets.
++ *
++ * The 16-byte AES IV is the first 64 bits of the Message Indicator (MI), big
++ * endian, followed by the 64 bits of that value advanced once through the
++ * P25 LFSR C(x) = x^64 + x^62 + x^46 + x^38 + x^27 + x^15 + 1. AES-OFB gives
++ * 15 blocks (240 octets). Over one LDU1+LDU2 superframe (18 IMBE frames)
++ * frame f reads 11 octets (88 bits) at the octet offset from
++ * p25Crypt_frameOctet(f), XORed over the 88-bit IMBE frame, most significant
++ * bit first. The MI for the next superframe is p25Crypt_nextMi().
++ */
++
++#define P25_CRYPT_BLOCKS 15        /**< AES-OFB blocks per superframe */
++#define P25_CRYPT_OCTETS (P25_CRYPT_BLOCKS * 16) /**< 240 keystream octets */
++
++/**
++ * @param mi: a superframe's 64-bit MI.
++ * @return the next superframe's (the P25 LFSR, advanced 64 steps).
++ */
++uint64_t p25Crypt_nextMi(uint64_t mi);
++
++/**
++ * The AES keystream for one superframe.
++ *
++ * @param key: the AES key.
++ * @param keyBytes: 16 (AES-128) or 32 (AES-256).
++ * @param mi: the superframe's 64-bit MI.
++ * @param ks: destination, P25_CRYPT_OCTETS bytes.
++ */
++void p25Crypt_keystream(const uint8_t *key, size_t keyBytes, uint64_t mi,
++                        uint8_t ks[P25_CRYPT_OCTETS]);
++
++/**
++ * @param frame: an IMBE frame of the superframe, 0 to 17.
++ * @return the keystream octet offset of its 11 octets.
++ */
++unsigned p25Crypt_frameOctet(unsigned frame);
++
++/**
++ * Encrypt (or decrypt, the same) one 88-bit IMBE frame.
++ *
++ * @param ks: the superframe keystream from p25Crypt_keystream().
++ * @param frame: the IMBE frame of the superframe, 0 to 17.
++ * @param imbe: the 88 bits, one per byte, XORed in place.
++ */
++void p25Crypt_applyFrame(const uint8_t ks[P25_CRYPT_OCTETS], unsigned frame,
++                         uint8_t imbe[88]);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* OPENRTX_P25_CRYPT_H */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Demod.h b/openoveja-c62/include/protocols/P25/P25Demod.h
+--- a/openoveja-c62/include/protocols/P25/P25Demod.h	2026-12-23 19:17:40.782016241 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Demod.h	2026-12-25 10:16:46.289176562 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Link.h b/openoveja-c62/include/protocols/P25/P25Link.h
+--- a/openoveja-c62/include/protocols/P25/P25Link.h	2026-12-23 19:17:40.782027973 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Link.h	2026-12-25 10:16:46.289345687 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -54,6 +54,7 @@
+ 
+ /** Algorithm ID of clear speech */
+ #define P25_ALG_CLEAR 0x80
++#define P25_ALG_AES256 0x84 /**< AES-256 (OFB), the only one this radio sends */
+ 
+ /** Frames without voice before a call is taken as ended (no TDU) */
+ #define P25_LINK_CALL_TIMEOUT 3
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Mod.h b/openoveja-c62/include/protocols/P25/P25Mod.h
+--- a/openoveja-c62/include/protocols/P25/P25Mod.h	2026-12-23 19:17:40.782043415 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Mod.h	2026-12-25 10:16:46.289430930 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25P2.h b/openoveja-c62/include/protocols/P25/P25P2.h
+--- a/openoveja-c62/include/protocols/P25/P25P2.h	2026-12-23 19:17:40.782053056 +0000
++++ b/openoveja-c62/include/protocols/P25/P25P2.h	2026-12-25 10:16:46.289498285 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Status.h b/openoveja-c62/include/protocols/P25/P25Status.h
+--- a/openoveja-c62/include/protocols/P25/P25Status.h	2026-12-23 19:17:40.782065306 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Status.h	2026-12-25 10:16:46.289587518 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Trunk.h b/openoveja-c62/include/protocols/P25/P25Trunk.h
+--- a/openoveja-c62/include/protocols/P25/P25Trunk.h	2026-12-23 19:17:40.782076285 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Trunk.h	2026-12-25 10:16:46.289659927 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/include/protocols/P25/P25Tx.h b/openoveja-c62/include/protocols/P25/P25Tx.h
+--- a/openoveja-c62/include/protocols/P25/P25Tx.h	2026-12-23 19:17:40.782088169 +0000
++++ b/openoveja-c62/include/protocols/P25/P25Tx.h	2026-12-25 10:16:46.289741686 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -89,6 +89,57 @@
+  */
+ void p25Tx_silence(uint8_t voice[P25_IMBE_BITS]);
+ 
++#define P25_TX_SPEECH_MAX 16   /**< Speech frames held: 320 ms */
++#define P25_TX_SPEECH_MARGIN 3 /**< Frames kept in hand: 60 ms */
++
++/**
++ * The speech frames waiting for their LDU. An LDU takes its nine frames at
++ * once, when it is built, and the builds come 160 or 200 ms apart (40 ms
++ * modulator periods): with no frames in hand, one comes short every other
++ * LDU and each shortage is a 20 ms hole in the speech. Here a short LDU
++ * (at the start, or after a late encoder) sends its silence first, its
++ * speech at the end, and keeps P25_TX_SPEECH_MARGIN frames in hand, so that
++ * the speech then runs on without a gap.
++ */
++struct p25TxSpeech {
++    uint8_t frame[P25_TX_SPEECH_MAX][P25_IMBE_BITS / 8]; /**< Packed */
++    uint8_t head;
++    uint8_t count;
++    bool filling;       /**< No speech sent since the start or a shortage */
++    uint16_t shortLdus; /**< LDUs padded before the end (the first too) */
++};
++
++/** Empty, for a new call */
++void p25TxSpeech_reset(struct p25TxSpeech *s);
++
++/** @return true if no more frames fit */
++bool p25TxSpeech_full(const struct p25TxSpeech *s);
++
++/** Add a speech frame (144 bits, codeword order, one bit a byte) */
++void p25TxSpeech_push(struct p25TxSpeech *s, const uint8_t bits[P25_IMBE_BITS]);
++
++/**
++ * The next LDU's nine voice frames: speech, silence where it is short.
++ *
++ * @param last: no more speech will come (the call's end): the frames left
++ * go first and silence after them, none kept back.
++ * @return the speech frames used.
++ */
++unsigned p25TxSpeech_ldu(struct p25TxSpeech *s, bool last,
++                         uint8_t voice[P25_LDU_VOICE][P25_IMBE_BITS]);
++
++/** Key-up preamble length: 80 ms */
++#define P25_TX_PREAMBLE_SYMBOLS 384
++
++/**
++ * A preamble before the HDU, while the transmitter settles: +3 and -3 in
++ * turn, as MMDVM's P25 transmitter keys up (its TX delay), so that the
++ * receiver's levels and symbol clock are set when the HDU comes.
++ *
++ * @return the symbols written: n.
++ */
++unsigned p25Tx_preamble(unsigned n, uint8_t *out);
++
+ unsigned p25Tx_tdu(uint16_t nac, uint8_t *out);
+ unsigned p25Tx_tdulc(uint16_t nac, const uint8_t lc[9], uint8_t *out);
+ 
+diff -ruN a/openoveja-c62/include/rtx/OpMode_DMR.hpp b/openoveja-c62/include/rtx/OpMode_DMR.hpp
+--- a/openoveja-c62/include/rtx/OpMode_DMR.hpp	2026-12-23 19:17:40.782415524 +0000
++++ b/openoveja-c62/include/rtx/OpMode_DMR.hpp	2026-12-25 10:16:13.418694990 +0000
+@@ -29,6 +29,8 @@
+ #ifdef CONFIG_VOX
+ bool dmrTxVox(const rtxStatus_t *rtx, bool busy);
+ void dmrTxVoxOff(void);
++/** Transmitting stopped by the TX timeout: VOX waits for quiet */
++void dmrTxVoxBlocked(void);
+ #endif
+ #ifdef CONFIG_ROGER_BEEP
+ void dmrTxTalkPermit(uint8_t style);
+diff -ruN a/openoveja-c62/src/core/aes.c b/openoveja-c62/src/core/aes.c
+--- a/openoveja-c62/src/core/aes.c	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/src/core/aes.c	2026-12-25 10:16:23.753431681 +0000
+@@ -0,0 +1,141 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++/*
++ * A compact AES-128 / AES-256 block cipher and OFB keystream, written from
++ * FIPS-197. Only encryption is implemented (OFB needs the forward cipher
++ * both to encrypt and to decrypt). The forward S-box and round constants are
++ * the standard tables.
++ */
++
++#include <string.h>
++#include "core/aes.h"
++
++/* FIPS-197 forward S-box */
++static const uint8_t sbox[256] = {
++    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b,
++    0xfe, 0xd7, 0xab, 0x76, 0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0,
++    0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0, 0xb7, 0xfd, 0x93, 0x26,
++    0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
++    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2,
++    0xeb, 0x27, 0xb2, 0x75, 0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0,
++    0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84, 0x53, 0xd1, 0x00, 0xed,
++    0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
++    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f,
++    0x50, 0x3c, 0x9f, 0xa8, 0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5,
++    0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2, 0xcd, 0x0c, 0x13, 0xec,
++    0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
++    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14,
++    0xde, 0x5e, 0x0b, 0xdb, 0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c,
++    0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79, 0xe7, 0xc8, 0x37, 0x6d,
++    0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
++    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f,
++    0x4b, 0xbd, 0x8b, 0x8a, 0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e,
++    0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e, 0xe1, 0xf8, 0x98, 0x11,
++    0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
++    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f,
++    0xb0, 0x54, 0xbb, 0x16
++};
++
++/* Round constants (only the low byte is nonzero) */
++static const uint8_t rcon[11] = { 0x00, 0x01, 0x02, 0x04, 0x08, 0x10,
++                                  0x20, 0x40, 0x80, 0x1b, 0x36 };
++
++/* Multiply by x (2) in GF(2^8), reducing by the AES polynomial */
++static uint8_t xtime(uint8_t a)
++{
++    return (uint8_t)((a << 1) ^ ((a >> 7) * 0x1b));
++}
++
++/* The longest schedule is AES-256: 15 round keys of 16 bytes */
++#define AES_MAX_ROUND_KEYS 15
++
++struct aesCtx {
++    unsigned rounds;                         /* 10 (AES-128) or 14 (AES-256) */
++    uint8_t rk[AES_MAX_ROUND_KEYS][AES_BLOCK_BYTES];
++};
++
++/* Key expansion (FIPS-197 §5.2), words held as the round-key bytes */
++static void aesExpand(struct aesCtx *c, const uint8_t *key, size_t keyBytes)
++{
++    const unsigned nk = (unsigned)(keyBytes / 4); /* key words: 4 or 8 */
++    const unsigned total = (c->rounds + 1) * 4;   /* total words */
++    uint8_t *w = &c->rk[0][0];                     /* words, 4 bytes each */
++
++    memcpy(w, key, keyBytes);
++    for (unsigned i = nk; i < total; i++) {
++        uint8_t t[4];
++        memcpy(t, w + 4 * (i - 1), 4);
++        if (i % nk == 0) {
++            uint8_t tmp = t[0];
++            t[0] = (uint8_t)(sbox[t[1]] ^ rcon[i / nk]);
++            t[1] = sbox[t[2]];
++            t[2] = sbox[t[3]];
++            t[3] = sbox[tmp];
++        } else if (nk > 6 && i % nk == 4) {
++            for (int j = 0; j < 4; j++)
++                t[j] = sbox[t[j]];
++        }
++        for (int j = 0; j < 4; j++)
++            w[4 * i + j] = (uint8_t)(w[4 * (i - nk) + j] ^ t[j]);
++    }
++}
++
++/* Encrypt one 16-byte block in place (FIPS-197 §5.1) */
++static void aesEncryptBlock(const struct aesCtx *c, uint8_t s[16])
++{
++    for (int i = 0; i < 16; i++)
++        s[i] ^= c->rk[0][i];
++
++    for (unsigned round = 1; round <= c->rounds; round++) {
++        /* SubBytes */
++        for (int i = 0; i < 16; i++)
++            s[i] = sbox[s[i]];
++        /* ShiftRows (state is column-major: byte r + 4*col) */
++        uint8_t t;
++        t = s[1];  s[1]  = s[5];  s[5]  = s[9];  s[9]  = s[13]; s[13] = t;
++        t = s[2];  s[2]  = s[10]; s[10] = t;
++        t = s[6];  s[6]  = s[14]; s[14] = t;
++        t = s[15]; s[15] = s[11]; s[11] = s[7]; s[7]  = s[3];  s[3]  = t;
++        /* MixColumns, except on the last round */
++        if (round != c->rounds) {
++            for (int col = 0; col < 4; col++) {
++                uint8_t *p = s + 4 * col;
++                uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
++                uint8_t all = (uint8_t)(a0 ^ a1 ^ a2 ^ a3);
++                p[0] ^= all ^ xtime((uint8_t)(a0 ^ a1));
++                p[1] ^= all ^ xtime((uint8_t)(a1 ^ a2));
++                p[2] ^= all ^ xtime((uint8_t)(a2 ^ a3));
++                p[3] ^= all ^ xtime((uint8_t)(a3 ^ a0));
++            }
++        }
++        /* AddRoundKey */
++        for (int i = 0; i < 16; i++)
++            s[i] ^= c->rk[round][i];
++    }
++}
++
++void aes_ofbKeystream(const uint8_t *key, size_t keyBytes,
++                      const uint8_t iv[AES_BLOCK_BYTES], uint8_t *out,
++                      unsigned nblocks)
++{
++    struct aesCtx c;
++    uint8_t reg[AES_BLOCK_BYTES];
++
++    if (keyBytes == AES_128_KEY_BYTES)
++        c.rounds = 10;
++    else if (keyBytes == AES_256_KEY_BYTES)
++        c.rounds = 14;
++    else
++        return;
++
++    aesExpand(&c, key, keyBytes);
++    memcpy(reg, iv, AES_BLOCK_BYTES);
++    for (unsigned b = 0; b < nblocks; b++) {
++        aesEncryptBlock(&c, reg);
++        memcpy(out + b * AES_BLOCK_BYTES, reg, AES_BLOCK_BYTES);
++    }
++}
+diff -ruN a/openoveja-c62/src/protocols/DMR/DmrCrypt.c b/openoveja-c62/src/protocols/DMR/DmrCrypt.c
+--- a/openoveja-c62/src/protocols/DMR/DmrCrypt.c	2026-12-23 19:17:40.783453966 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrCrypt.c	2026-12-25 10:16:13.415886755 +0000
+@@ -6,6 +6,7 @@
+ 
+ #include <string.h>
+ #include "protocols/DMR/DmrCrypt.h"
++#include "core/aes.h"
+ 
+ void dmrCrypt_rc4(const uint8_t *key, unsigned keyLen, unsigned drop,
+                   uint8_t *out, unsigned n)
+@@ -61,6 +62,57 @@
+         ambeD[n] ^= (char)((ks[n / 8] >> (7 - n % 8)) & 1);
+ }
+ 
++/* The AES IV from the MI, and the next MI (iv[4..7]); LFSR x^32+x^22+x^2+x+1 */
++static uint32_t dmrAesExpandIv(uint32_t mi, uint8_t iv[16])
++{
++    iv[0] = (uint8_t)(mi >> 24);
++    iv[1] = (uint8_t)(mi >> 16);
++    iv[2] = (uint8_t)(mi >> 8);
++    iv[3] = (uint8_t)mi;
++    for (int i = 4; i < 16; i++)
++        iv[i] = 0;
++
++    uint32_t lfsr = mi;
++    for (int x = 32; x < 128; x++) {
++        uint32_t bit = ((lfsr >> 31) ^ (lfsr >> 21) ^ (lfsr >> 1) ^ lfsr) & 1u;
++        lfsr = (lfsr << 1) | bit;
++        iv[x / 8] = (uint8_t)((iv[x / 8] << 1) | bit);
++    }
++    return ((uint32_t)iv[4] << 24) | ((uint32_t)iv[5] << 16)
++           | ((uint32_t)iv[6] << 8) | iv[7];
++}
++
++uint32_t dmrCrypt_aesNextMi(uint32_t mi)
++{
++    uint8_t iv[16];
++    return dmrAesExpandIv(mi, iv);
++}
++
++void dmrCrypt_aesKeystream(const uint8_t key[DMR_CRYPT_AES_KEY_BYTES],
++                           uint32_t mi, uint8_t stream[DMR_CRYPT_AES_STREAM])
++{
++    uint8_t iv[16];
++    uint8_t ks[10 * AES_BLOCK_BYTES];
++
++    dmrAesExpandIv(mi, iv);
++    aes_ofbKeystream(key, AES_256_KEY_BYTES, iv, ks, 10);
++    /* Drop the first block; the next 144 bytes are the keystream */
++    memcpy(stream, ks + AES_BLOCK_BYTES, DMR_CRYPT_AES_STREAM);
++}
++
++void dmrCrypt_aesFrame(const uint8_t stream[DMR_CRYPT_AES_STREAM],
++                       unsigned frame, char ambeD[49])
++{
++    unsigned bit0 = 56u * (frame + 1u);
++
++    for (unsigned n = 0; n < 49; n++) {
++        unsigned b = bit0 + n;
++        if (b / 8 >= DMR_CRYPT_AES_STREAM)
++            break;
++        ambeD[n] ^= (char)((stream[b / 8] >> (7 - b % 8)) & 1u);
++    }
++}
++
+ void dmrCrypt_bpFrame(uint8_t keyIndex, char ambeD[49])
+ {
+     /* The 255 fixed Basic Privacy keys, index 0 unused (DSD-FME bp.h) */
+@@ -107,6 +159,67 @@
+         ambeD[j] ^= (char)((k >> (47 - j)) & 1u);
+ }
+ 
++bool dmrCrypt_hbpKeyLen(unsigned len)
++{
++    return len == 5 || len == 16 || len == 32;
++}
++
++bool dmrCrypt_hbpFrame(const uint8_t *key, unsigned keyLen, unsigned frame,
++                       bool skipSilence, char ambeD[49])
++{
++    /* AMBE+2 default silence vector, 56 bits (DSD-FME dsd_mbe.c) */
++    static const uint64_t silence = 0xF801A99F8CE080ull;
++
++    if (key == NULL || !dmrCrypt_hbpKeyLen(keyLen))
++        return false;
++    if (frame > DMR_CRYPT_FRAMES - 1)
++        frame = DMR_CRYPT_FRAMES - 1;
++
++    if (skipSilence) {
++        unsigned n = 0;
++        while (n < 49 && (ambeD[n] & 1) == (int)((silence >> (55 - n)) & 1u))
++            n++;
++        if (n == 49)
++            return false;
++    }
++
++    /* Key bits repeat: bit p of the superframe's stream is key bit
++     * p mod (8 keyLen), most significant bit first (DSD-FME T_Key / pN) */
++    unsigned bits = 8 * keyLen;
++    unsigned p = frame * 49;
++    for (unsigned n = 0; n < 49; n++, p++) {
++        unsigned b = p % bits;
++        ambeD[n] ^= (char)((key[b / 8] >> (7 - b % 8)) & 1u);
++    }
++    return true;
++}
++
++bool dmrCrypt_parseHbpKey(const char *text,
++                          uint8_t key[DMR_CRYPT_HBP_MAX_BYTES],
++                          uint8_t *keyLen)
++{
++    size_t n = strlen(text);
++    uint8_t tmp[DMR_CRYPT_HBP_MAX_BYTES] = { 0 };
++
++    if (n != 10 && n != 32 && n != 64)
++        return false;
++    for (size_t i = 0; i < n; i++) {
++        int d;
++        if (text[i] >= '0' && text[i] <= '9')
++            d = text[i] - '0';
++        else if (text[i] >= 'a' && text[i] <= 'f')
++            d = text[i] - 'a' + 10;
++        else if (text[i] >= 'A' && text[i] <= 'F')
++            d = text[i] - 'A' + 10;
++        else
++            return false;
++        tmp[i / 2] = (uint8_t)((tmp[i / 2] << 4) | d);
++    }
++    memcpy(key, tmp, sizeof(tmp));
++    *keyLen = (uint8_t)(n / 2);
++    return true;
++}
++
+ bool dmrCrypt_parseKey(const char *text, uint8_t key[DMR_CRYPT_KEY_BYTES])
+ {
+     uint64_t v = 0;
+diff -ruN a/openoveja-c62/src/protocols/DMR/DmrDemod.c b/openoveja-c62/src/protocols/DMR/DmrDemod.c
+--- a/openoveja-c62/src/protocols/DMR/DmrDemod.c	2026-12-23 19:17:40.783471097 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrDemod.c	2026-12-25 10:16:13.416250598 +0000
+@@ -394,9 +394,16 @@
+     dmrDemodBurstFn fn = d->onBurst;
+     void *user = d->user;
+     bool inverted = d->inverted;
++    uint8_t slotOnly = d->slotOnly;
+ 
+     dmrDemod_init(d, fn, user);
+     d->inverted = inverted;
++    d->slotOnly = slotOnly;
++}
++
++void dmrDemod_setSlotOnly(struct dmrDemod *d, uint8_t slot)
++{
++    d->slotOnly = slot;
+ }
+ 
+ void dmrDemod_setInverted(struct dmrDemod *d, bool inverted)
+@@ -436,6 +443,9 @@
+     for (int f = 0; f < 4; f++) {
+         if (dev <= 0)
+             break;
++        /* Direct mode: a call sent in both slots locks to the wanted one */
++        if ((f == 2 && d->slotOnly == 2) || (f == 3 && d->slotOnly == 1))
++            continue;
+         float suy = 0;
+         for (int j = 0; j < SYNC_SYMBOLS; j++)
+             suy += (float)syncSymbol[f][j] * y[j];
+diff -ruN a/openoveja-c62/src/protocols/DMR/DmrLink.c b/openoveja-c62/src/protocols/DMR/DmrLink.c
+--- a/openoveja-c62/src/protocols/DMR/DmrLink.c	2026-12-23 19:17:40.783501100 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrLink.c	2026-12-25 10:16:13.416522637 +0000
+@@ -69,14 +69,26 @@
+     dmrAlias_reset(&s->alias);
+ }
+ 
+-/** A superframe begins (voice burst A): the next MI, past the first */
+-static void nextSuperframe(struct dmrLinkSlot *s)
++/* A superframe, 360 ms, in samples of the demodulator */
++#define SUPERFRAME_SAMPLES 8640
++
++/**
++ * A superframe begins (voice burst A): the next MI, past the first. By the
++ * time gone, not by the bursts A heard: a fade can hide some of them
++ */
++static void nextSuperframe(struct dmrLink *l, struct dmrLinkSlot *s)
+ {
++    uint32_t gone = l->demod.n - s->miAt;
++
++    s->miAt = l->demod.n;
+     if (!s->miKnown)
+         return;
+-    if (s->miFresh)
++    if (s->miFresh) {
+         s->miFresh = false;
+-    else
++        return;
++    }
++    for (uint32_t k = (gone + SUPERFRAME_SAMPLES / 2) / SUPERFRAME_SAMPLES;
++         k > 0; k--)
+         s->mi = dmrCrypt_nextMi(s->mi);
+ }
+ 
+@@ -406,6 +418,7 @@
+         ev.u.data.crcOk = infoOk
+                        && crc == (((uint16_t)info[10] << 8) | info[11]);
+         ev.u.data.csbko = info[0] & 0x3f;
++        ev.u.data.fid = info[1];
+     }
+     emit(l, &ev);
+ 
+@@ -556,7 +569,7 @@
+             votePolarity(l, -1);
+         s->voice = true;
+         s->pos = 0;
+-        nextSuperframe(s);
++        nextSuperframe(l, s);
+         s->lastVoice = b->index;
+         s->embCount = 0;
+         if (s->active)
+@@ -573,7 +586,7 @@
+          * lost */
+         s->pos = (uint8_t)((s->pos + 1) % 6);
+         if (s->pos == 0)
+-            nextSuperframe(s);
++            nextSuperframe(l, s);
+         s->lastVoice = b->index;
+         if (s->pos != 0)
+             embeddedBurst(l, b, s, slot);
+diff -ruN a/openoveja-c62/src/protocols/DMR/DmrSpeech.c b/openoveja-c62/src/protocols/DMR/DmrSpeech.c
+--- a/openoveja-c62/src/protocols/DMR/DmrSpeech.c	2026-12-23 19:17:40.783530249 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrSpeech.c	2026-12-25 10:16:13.416706227 +0000
+@@ -5,7 +5,6 @@
+  */
+ 
+ #include "protocols/DMR/DmrSpeech.h"
+-#include <string.h>
+ 
+ #ifdef CONFIG_DMR_VOICE
+ 
+@@ -76,6 +75,7 @@
+ #define FRAME_ALG_EP 1        /* DMR Enhanced Privacy */
+ #define FRAME_ALG_SCRAMBLER 2 /* NXDN scrambler */
+ #define FRAME_ALG_BP 3        /* Motorola Basic Privacy */
++#define FRAME_ALG_HBP 4       /* Hytera Basic Privacy (idx: frame 0-17) */
+ 
+ /* A frame, and how to descramble it */
+ struct frame {
+@@ -98,6 +98,8 @@
+ static uint8_t key[DMR_CRYPT_KEY_BYTES]; /* Enhanced Privacy key, queued calls */
+ static uint16_t nxdnKey; /* NXDN scrambler key of the queued frames */
+ static uint8_t bpIndex;  /* Basic Privacy key index of the queued frames */
++static uint8_t hbpKey[DMR_CRYPT_HBP_MAX_BYTES]; /* Hytera BP key, queued */
++static uint8_t hbpLen;   /* and its length in bytes */
+ static unsigned queueHead;
+ static unsigned queueCount;
+ 
+@@ -234,6 +236,9 @@
+     mbe_process_result result;
+     char ambeD[49];
+ 
++    /* The 49 bit path (YSF) reads the error counts and does not set them */
++    memset(&result, 0, sizeof(result));
++
+ #ifdef __ZEPHYR__
+     uint32_t start = k_cycle_get_32();
+ #endif
+@@ -269,6 +274,9 @@
+             case FRAME_ALG_BP:
+                 dmrCrypt_bpFrame(bpIndex, ambeD);
+                 break;
++            case FRAME_ALG_HBP:
++                dmrCrypt_hbpFrame(hbpKey, hbpLen, fr->idx, true, ambeD);
++                break;
+             default:
+                 break;
+         }
+@@ -774,20 +782,12 @@
+ 
+ #ifdef CONFIG_DSTAR
+ /*
+- * D-STAR's 72 voice bits to AMBE 3600x2400's rows (as DSD reads them):
+- * voice bit k is row dW[k], place dX[k]
++ * D-STAR's 72 voice bits to AMBE 3600x2400's rows (DstarVoice.h, checked
++ * against MMDVMHost's FEC): voice bit k is row dW[k], place dX[k]
+  */
+-static const uint8_t dW[72] = {
+-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 2, 1, 1, 0, 0, 3, 2,
+-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 2, 1, 1, 0, 0, 3, 2,
+-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 3, 2, 1, 0, 0, 3, 3
+-};
+-static const uint8_t dX[72] = {
+-    10, 22, 11, 9,  10, 22, 11, 23, 8,  20, 9,  21, 10, 8,  9,  21, 8,  6,
+-    7,  19, 8,  20, 9,  7,  6,  18, 7,  5,  6,  18, 7,  19, 4,  16, 5,  17,
+-    6,  4,  5,  17, 4,  2,  3,  15, 4,  16, 5,  3,  2,  14, 3,  1,  2,  14,
+-    3,  15, 0,  12, 1,  13, 2,  0,  1,  13, 0,  12, 10, 11, 0,  12, 1,  13
+-};
++#include "protocols/DSTAR/DstarVoice.h"
++#define dW dstarVoice_w
++#define dX dstarVoice_x
+ 
+ void dmrSpeech_dstar(const uint8_t *bits)
+ {
+@@ -809,13 +809,11 @@
+ 
+ void dmrSpeech_dstarPack(const char fr[4][24], uint8_t bytes[9])
+ {
+-    /* As received above, the other way: voice bit k from row dW[k], place
+-     * dX[k]; sent each byte's lowest bit first */
+-    memset(bytes, 0, 9);
+-    for (unsigned k = 0; k < 72; k++)
+-        if (fr[dW[k]][dX[k]] & 1)
+-            bytes[k / 8] |= (uint8_t)(1u << (k % 8));
++    /* As received above, the other way; each byte's lowest bit first */
++    dstarVoice_pack(fr, bytes);
+ }
++#undef dW
++#undef dX
+ #endif
+ 
+ #ifdef CONFIG_YSF
+@@ -879,6 +877,31 @@
+     pthread_mutex_unlock(&queueMutex);
+ }
+ 
++void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
++                        const uint8_t *soft, const uint8_t *hKey,
++                        uint8_t keyLen, uint8_t pos)
++{
++    if (!running || !follow(slot))
++        return;
++
++    /* An unusable key passes the burst through unmodified */
++    if (hKey == NULL || !dmrCrypt_hbpKeyLen(keyLen)) {
++        dmrSpeech_burst(slot, bits, soft);
++        return;
++    }
++
++    dmrAmbeSoftFrame frames[DMR_VOICE_FRAMES];
++    dmrVoice_softFrames(bits, soft, frames);
++
++    pthread_mutex_lock(&queueMutex);
++    memcpy(hbpKey, hKey, keyLen);
++    hbpLen = keyLen;
++    for (int i = 0; i < DMR_VOICE_FRAMES; i++)
++        push(frames[i], FRAME_ALG_HBP, (uint8_t)(pos * DMR_VOICE_FRAMES + i),
++             0);
++    pthread_mutex_unlock(&queueMutex);
++}
++
+ void dmrSpeech_alert(void)
+ {
+     alertFrames = ALERT_FRAMES;
+@@ -999,6 +1022,18 @@
+     (void)keyIndex;
+ }
+ 
++void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
++                        const uint8_t *soft, const uint8_t *hKey,
++                        uint8_t keyLen, uint8_t pos)
++{
++    (void)slot;
++    (void)bits;
++    (void)soft;
++    (void)hKey;
++    (void)keyLen;
++    (void)pos;
++}
++
+ void dmrSpeech_setMode(uint8_t mode)
+ {
+     (void)mode;
+diff -ruN a/openoveja-c62/src/protocols/DMR/DmrStatus.c b/openoveja-c62/src/protocols/DMR/DmrStatus.c
+--- a/openoveja-c62/src/protocols/DMR/DmrStatus.c	2026-12-23 19:17:40.783552377 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrStatus.c	2026-12-25 10:16:13.416888055 +0000
+@@ -54,6 +54,14 @@
+  * hidden and silent until it ends */
+ static bool stopped[3];
+ 
++/* The call on each timeslot is not the talkgroup held: its voice bursts,
++ * which carry no talkgroup, are silent too */
++static struct {
++    bool known;
++    bool group;
++    uint32_t dst;
++} onSlot[3];
++
+ void dmrStatus_reset(uint32_t freq)
+ {
+     pthread_mutex_lock(&statusMutex);
+@@ -66,6 +74,7 @@
+     status.nRecent = nRecent;
+     status.tunedHz = freq;
+     memset(stopped, 0, sizeof(stopped));
++    memset(onSlot, 0, sizeof(onSlot));
+     pthread_mutex_unlock(&statusMutex);
+ }
+ 
+@@ -152,8 +161,12 @@
+         case DMR_EV_LOCK:
+             status.locked = ev->u.lock.locked;
+             status.sync = ev->u.lock.sync;
+-            if (!status.locked)
++            if (!status.locked) {
+                 status.ccKnown = false;
++                memset(onSlot, 0, sizeof(onSlot));
++            }
++            if (status.sync != DMR_SYNC_BS)
++                status.tier3 = false;
+             break;
+ 
+         case DMR_EV_CALL: {
+@@ -168,6 +181,13 @@
+             wanted = dmrStatus_wanted(c);
+             /* Stopped on the keypad: until it ends, or another starts */
+             uint8_t si = (c->slot <= 2) ? c->slot : 0;
++            if (ev->u.call.what == DMR_CALL_END) {
++                onSlot[si].known = false;
++            } else if (c->ids || ev->u.call.what == DMR_CALL_START) {
++                onSlot[si].known = c->ids;
++                onSlot[si].group = c->group;
++                onSlot[si].dst = c->dst;
++            }
+             if (ev->u.call.what == DMR_CALL_START)
+                 status.alias[si][0] = '\0';
+             if (stopped[si]) {
+@@ -224,7 +244,12 @@
+                 wanted = false;
+             if (cc != 0 && vcc != 0xff && vcc != cc - 1)
+                 wanted = false;
+-            if (stopped[(slot <= 2) ? slot : 0])
++            uint8_t si = (slot <= 2) ? slot : 0;
++            if (stopped[si])
++                wanted = false;
++            uint32_t hold = holdTg;
++            if (hold != 0 && onSlot[si].known
++                && (!onSlot[si].group || onSlot[si].dst != hold))
+                 wanted = false;
+             break;
+         }
+@@ -242,6 +267,12 @@
+             status.lastData = now;
+             status.lastDataType = ev->u.data.dataType;
+             status.lastDataSlot = ev->u.data.slot;
++            /* The Tier III control channel's own broadcasts (ETSI TS 102
++             * 361-4: C_ALOHA 0x19, C_BCAST 0x28), not a manufacturer's */
++            if (ev->u.data.dataType == DMR_DT_CSBK && ev->u.data.crcOk
++                && ev->u.data.fid == 0
++                && (ev->u.data.csbko == 0x19 || ev->u.data.csbko == 0x28))
++                status.tier3 = true;
+             break;
+     }
+     pthread_mutex_unlock(&statusMutex);
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Coding.c b/openoveja-c62/src/protocols/P25/P25Coding.c
+--- a/openoveja-c62/src/protocols/P25/P25Coding.c	2026-12-23 19:17:40.784027275 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Coding.c	2026-12-25 10:16:46.286777293 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Crypt.c b/openoveja-c62/src/protocols/P25/P25Crypt.c
+--- a/openoveja-c62/src/protocols/P25/P25Crypt.c	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Crypt.c	2026-12-25 10:16:46.287097707 +0000
+@@ -0,0 +1,71 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#include <string.h>
++#include "protocols/P25/P25Crypt.h"
++#include "core/aes.h"
++
++/* The P25 LFSR feedback bit; C(x) = x^64 + x^62 + x^46 + x^38 + x^27 + x^15 + 1
++ * (taps at bit positions 63, 61, 45, 37, 26, 14 of the 64-bit register) */
++static uint64_t p25LfsrBit(uint64_t lfsr)
++{
++    return ((lfsr >> 63) ^ (lfsr >> 61) ^ (lfsr >> 45) ^ (lfsr >> 37)
++            ^ (lfsr >> 26) ^ (lfsr >> 14))
++           & 1u;
++}
++
++uint64_t p25Crypt_nextMi(uint64_t mi)
++{
++    for (int i = 0; i < 64; i++)
++        mi = (mi << 1) | p25LfsrBit(mi);
++    return mi;
++}
++
++void p25Crypt_keystream(const uint8_t *key, size_t keyBytes, uint64_t mi,
++                        uint8_t ks[P25_CRYPT_OCTETS])
++{
++    uint8_t iv[16];
++
++    /* iv[0..7] = MI, big-endian */
++    for (int i = 0; i < 8; i++)
++        iv[i] = (uint8_t)(mi >> (56 - 8 * i));
++    /* iv[8..15] = the MI advanced 64 LFSR steps, the bits shifted in MSB
++     * first (identical to running the LFSR and storing the new register) */
++    for (int i = 8; i < 16; i++)
++        iv[i] = 0;
++    {
++        uint64_t lfsr = mi;
++        for (int x = 64; x < 128; x++) {
++            uint64_t bit = p25LfsrBit(lfsr);
++            lfsr = (lfsr << 1) | bit;
++            iv[x / 8] = (uint8_t)((iv[x / 8] << 1) | bit);
++        }
++    }
++
++    aes_ofbKeystream(key, keyBytes, iv, ks, P25_CRYPT_BLOCKS);
++}
++
++unsigned p25Crypt_frameOctet(unsigned frame)
++{
++    /* LDU1 frames 0..8, LDU2 frames 9..17; an LSD gap of 2 octets before the
++     * last LDU2 frame. Start offset 27 (16 discard + 8 LC + 3 reserved). */
++    if (frame <= 8)
++        return 27u + 11u * frame;
++    if (frame <= 16)
++        return 126u + 11u * (frame - 9u);
++    return 216u;
++}
++
++void p25Crypt_applyFrame(const uint8_t ks[P25_CRYPT_OCTETS], unsigned frame,
++                         uint8_t imbe[88])
++{
++    unsigned off = p25Crypt_frameOctet(frame);
++
++    if (frame > 17 || off + 11u > P25_CRYPT_OCTETS)
++        return;
++    for (unsigned i = 0; i < 88; i++)
++        imbe[i] ^= (uint8_t)((ks[off + i / 8] >> (7 - i % 8)) & 1u);
++}
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Demod.c b/openoveja-c62/src/protocols/P25/P25Demod.c
+--- a/openoveja-c62/src/protocols/P25/P25Demod.c	2026-12-23 19:17:40.784050638 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Demod.c	2026-12-25 10:16:46.287158140 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Link.c b/openoveja-c62/src/protocols/P25/P25Link.c
+--- a/openoveja-c62/src/protocols/P25/P25Link.c	2026-12-23 19:17:40.784065335 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Link.c	2026-12-25 10:16:46.287289433 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/protocols/P25/P25P2.c b/openoveja-c62/src/protocols/P25/P25P2.c
+--- a/openoveja-c62/src/protocols/P25/P25P2.c	2026-12-23 19:17:40.784090289 +0000
++++ b/openoveja-c62/src/protocols/P25/P25P2.c	2026-12-25 10:16:46.287487074 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Status.c b/openoveja-c62/src/protocols/P25/P25Status.c
+--- a/openoveja-c62/src/protocols/P25/P25Status.c	2026-12-23 19:17:40.784107464 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Status.c	2026-12-25 10:16:46.287626912 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/protocols/P25/P25Trunk.c b/openoveja-c62/src/protocols/P25/P25Trunk.c
+--- a/openoveja-c62/src/protocols/P25/P25Trunk.c	2026-12-23 19:17:40.784119695 +0000
++++ b/openoveja-c62/src/protocols/P25/P25Trunk.c	2026-12-25 10:16:46.287720424 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+diff -ruN a/openoveja-c62/src/rtx/OpMode_DMR.cpp b/openoveja-c62/src/rtx/OpMode_DMR.cpp
+--- a/openoveja-c62/src/rtx/OpMode_DMR.cpp	2026-12-23 19:17:40.784292519 +0000
++++ b/openoveja-c62/src/rtx/OpMode_DMR.cpp	2026-12-25 10:16:32.774115596 +0000
+@@ -23,8 +23,16 @@
+ #endif
+ #ifdef CONFIG_DMR_TX
+ #include "protocols/DMR/DmrMod.h"
++#ifdef CONFIG_DMR_TX_PULSED
++#include "interfaces/tx_pulse.h"
++#include "protocols/DMR/DmrPulse.h"
++#endif
+ #include "protocols/DMR/DmrTx.h"
+ #include "protocols/DMR/DmrTxVoice.h"
++#ifdef CONFIG_DMR_TX_VOICE
++#include <mbelib-neo/mbelib.h>
++#include "protocols/DMR/DmrVoice.h"
++#endif
+ #include "protocols/M17/DSP.hpp"
+ #include "core/audio_path.h"
+ #include "core/audio_stream.h"
+@@ -49,6 +57,9 @@
+ #endif
+ #endif
+ #include "rtx/OpMode_DMR.hpp"
++#ifdef CONFIG_FAST_COPY
++#include "core/fast_copy.h"
++#endif
+ #ifdef CONFIG_TETRA_LOG
+ #include "protocols/TETRA/TetraLog.h"
+ #endif
+@@ -95,9 +106,21 @@
+  * (DmrTxVoice.h), or silence without C62_DMR_VOICE or while the encoder is
+  * behind; the headers give it 180 ms to get ahead. A talk permit tone plays
+  * in the speaker before a call keyed with PTT.
+- * The carrier stays on for the whole call, on any frequency the radio tunes:
++ * The carrier stays on for the whole call (the modulator fills the half of
++ * each 60 ms period after the burst), or with C62_DMR_TX_PULSED is keyed on
++ * only for the burst, as a DMR radio's own timeslot (DmrPulse.h,
++ * tx_pulse.h), on any frequency the radio tunes:
+  * staying within your licence is up to you.
+  */
++#ifdef CONFIG_DMR_TX_PULSED
++#ifndef C62_DMR_TX_PULSE_OFFSET_US
++#define C62_DMR_TX_PULSE_OFFSET_US 0
++#endif
++#ifndef C62_DMR_TX_PULSE_GUARD_US
++#define C62_DMR_TX_PULSE_GUARD_US 1000
++#endif
++static struct dmrPulseTimes txPulseTimes;
++#endif
+ #define TX_HEADERS 3
+ #define TX_TERMINATORS 2
+ /* Longest wait, once let go, for the rest of the speech and the roger beep */
+@@ -120,6 +143,7 @@
+ static unsigned txSeq;   /* Bursts sent in this call */
+ static unsigned txLeft;  /* Terminators still to send, once ending */
+ static bool txEnding;
++static uint8_t txSlots;  /* dmrTx_slot(): 0 simplex, 1 or 2 */
+ static uint8_t txCc;     /* Colour code of this call */
+ static bool txFinishing; /* Let go: the rest of the speech going out */
+ static long long txFinishStart;
+@@ -128,6 +152,10 @@
+ static uint8_t txKey[DMR_CRYPT_KEY_BYTES];
+ static uint8_t txKeyId;
+ static uint8_t txBp; /* Basic Privacy key index, 0 for none */
++static uint8_t txHbp[DMR_CRYPT_HBP_MAX_BYTES]; /* Hytera Basic Privacy key */
++static uint8_t txHbpLen; /* its bytes (5, 16 or 32), 0 for none */
++static bool txAes;   /* AES-256 (channel list KEY(DMR, AES256, ...)) */
++static uint8_t txAesKey[DMR_CRYPT_AES_KEY_BYTES];
+ static uint32_t txMi;      /* This superframe's MI */
+ #ifdef CONFIG_VOX
+ static bool voxKeyed;      /* VOX has the transmitter keyed */
+@@ -148,6 +176,10 @@
+ static streamId txStream = -1;
+ static stream_sample_t *txIdle;
+ static void txEnd(void);
++#ifdef CONFIG_DMR_TX_VOICE
++static struct dmrTxSpeech txSpeech; /* Frames in hand (DmrTx.h) */
++static uint8_t txSilent[DMR_TX_AMBE_BITS]; /* The silence frame, as bits */
++#endif
+ #endif
+ 
+ #ifdef __ZEPHYR__
+@@ -225,39 +257,82 @@
+ }
+ 
+ /**
+- * The Enhanced Privacy key of the channel in use: the channel list's DMR
+- * channel of this name and frequency, if it has one (a VFO has no name, and
+- * no key).
++ * The Enhanced Privacy key of the channel in use, if it is one of the channel
++ * list with a key (a VFO has none).
+  *
+- * @param hz: the channel's frequency.
+  * @param key: destination, 5 bytes.
+  * @param keyId: destination.
+  * @return true if the channel has a key.
+  */
+-static bool channelKey(uint32_t hz, uint8_t key[DMR_CRYPT_KEY_BYTES],
+-                       uint8_t *keyId)
++static bool channelKey(uint8_t key[DMR_CRYPT_KEY_BYTES], uint8_t *keyId)
+ {
+ #ifdef CONFIG_CHLIST
+-    if (state.channel.name[0] == '\0')
+-        return false;
+-    for (size_t i = 0; i < chlist_channelCount(); i++) {
+-        struct chlistChannel c;
+-        if (chlist_channel(i, &c) && c.mode == OPMODE_DMR && c.rxHz == hz
+-            && strncmp(c.name, state.channel.name, sizeof(state.channel.name))
+-                   == 0)
+-            return chlist_dmrKey(i, key, keyId);
+-    }
++    int ch = state_listChannel(OPMODE_DMR);
++    return ch >= 0 && chlist_dmrKey((size_t)ch, key, keyId);
+ #else
+-    (void)hz;
+     (void)key;
+     (void)keyId;
+-#endif
+     return false;
++#endif
++}
++
++/*
++ * The channel's Basic Privacy key index, or 0 if it has none.
++ *
++ * Unlike Enhanced Privacy (RC4/AES), Basic Privacy is not signalled
++ * reliably over the air: some base stations set no privacy flag in the LC
++ * options or the EMB at all, so there is nothing to "detect". A real radio
++ * descrambles every voice burst on the channel with the key programmed on
++ * it. This returns that key so the voice handler can do the same.
++ */
++static uint8_t channelBpKey(void)
++{
++#ifdef CONFIG_CHLIST
++    int ch = state_listChannel(OPMODE_DMR);
++    /* The VFO too: a key without a channel is for everything */
++    const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
++    if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP)
++        return e->key[0];
++#endif
++    return 0;
++}
++
++/**
++ * The channel's Hytera Basic Privacy key (KEY(DMR, HBP, ...)).
++ *
++ * @param key: destination, DMR_CRYPT_HBP_MAX_BYTES.
++ * @return its length in bytes (5, 16 or 32), 0 if the channel has none.
++ */
++static uint8_t channelHbpKey(uint8_t key[DMR_CRYPT_HBP_MAX_BYTES])
++{
++#ifdef CONFIG_CHLIST
++    int ch = state_listChannel(OPMODE_DMR);
++    /* The VFO too: a key without a channel is for everything */
++    const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
++    if (e != NULL && e->alg == KEYRING_ALG_HYTERA_BP
++        && dmrCrypt_hbpKeyLen(e->keyLen)) {
++        memcpy(key, e->key, e->keyLen);
++        return e->keyLen;
++    }
++#else
++    (void)key;
++#endif
++    return 0;
+ }
+ 
+ /* The frequency received, for channelKey() from the receiver's events */
+ static uint32_t rxHz;
+ 
++#ifdef CONFIG_FAST_COPY
++/* Each burst to fast copy's colour code reading too (core/fast_copy_cc.h),
++ * then to the link layer */
++static void fastCopyBurst(void *link, const struct dmrBurst *b)
++{
++    fastCopy_dmrBurst(rxHz, b);
++    dmrLink_burst(link, b);
++}
++#endif
++
+ /* An encrypted call's privacy logged, for each timeslot (index 0 to 2) */
+ static bool privacyLogged[3];
+ /* An emergency call's alarm sounded, for each timeslot */
+@@ -331,7 +406,6 @@
+                 /* With the signal level: a strong one means the signal was
+                  * still there, and the receiver lost it */
+                 rssi_t rssi = radio_getRssi();
+-                (void)rssi;
+                 DLOG("dmr lock lost (%d dBm)", (int)rssi);
+ #ifdef C62_BASEBAND_DUMP_TRIGGER
+                 /* A recording of a lock lost on a strong signal, a few
+@@ -356,6 +430,32 @@
+         case DMR_EV_VOICE: {
+             if (!wanted)
+                 break;
++            /* A call with a PI header and a known MI is Enhanced Privacy
++             * (RC4/AES); Basic Privacy never carries one. */
++            bool enhanced = ev->u.voice.miKnown;
++            /* Hytera Basic Privacy: only a call of Hytera's feature set
++             * (FID 0x68) flagged private, with no PI header, as DSD-FME
++             * decides it; any other call on the channel plays as it is */
++            uint8_t hbp[DMR_CRYPT_HBP_MAX_BYTES];
++            uint8_t hbpLen = channelHbpKey(hbp);
++            if (hbpLen != 0 && !enhanced && ev->u.voice.encrypted
++                && ev->u.voice.fid == DMR_CRYPT_HBP_FID) {
++                logPrivacy(ev, true);
++                dmrSpeech_burstHbp(ev->u.voice.slot, ev->u.voice.bits,
++                                   ev->u.voice.soft, hbp, hbpLen,
++                                   ev->u.voice.pos);
++                break;
++            }
++            uint8_t bpIndex = channelBpKey();
++            if (bpIndex != 0 && !enhanced) {
++                /* The channel has a Basic Privacy key: descramble every
++                 * voice burst with it, whether or not the over-the-air
++                 * privacy flag was seen (this base station sends none). */
++                logPrivacy(ev, true);
++                dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
++                                  ev->u.voice.soft, bpIndex);
++                break;
++            }
+             if (!ev->u.voice.encrypted) {
+                 dmrSpeech_burst(ev->u.voice.slot, ev->u.voice.bits,
+                                 ev->u.voice.soft);
+@@ -363,9 +463,10 @@
+             }
+             /* Privacy scrambles the speech: played only decrypted, with
+              * the channel's key, for Enhanced Privacy (RC4) from its PI
+-             * header */
++             * header. A call flagged private with no PI header and no
++             * channel BP key stays silent (unknown scrambler). */
+             uint8_t key[DMR_CRYPT_KEY_BYTES], keyId;
+-            bool keyed = channelKey(rxHz, key, &keyId);
++            bool keyed = channelKey(key, &keyId);
+             logPrivacy(ev, keyed);
+             if (ev->u.voice.miKnown && (ev->u.voice.alg & 0x07) == 0x01
+                 && keyed) {
+@@ -373,22 +474,6 @@
+                                      ev->u.voice.soft, key, ev->u.voice.mi,
+                                      ev->u.voice.pos);
+             }
+-#ifdef CONFIG_CHLIST
+-            else if (!ev->u.voice.miKnown) {
+-                /* Privacy flagged but no PI header: not RC4/AES Enhanced
+-                 * Privacy (those send a PI header), so Basic Privacy (a
+-                 * scrambler). Descramble with the channel's DMR key, else the keyring's (id 0:
+-                 * Basic Privacy has no key ID over the air). FID is Motorola
+-                 * (0x10), as an R7 sends on simplex, but not required. An absent key leaves the call silent */
+-                int ch = chlist_find(state.channel.name,
+-                                     sizeof(state.channel.name), OPMODE_DMR);
+-                const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR,
+-                                                            0, ch);
+-                if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP)
+-                    dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
+-                                      ev->u.voice.soft, e->key[0]);
+-            }
+-#endif
+             break;
+         }
+         case DMR_EV_ALIAS:
+@@ -439,6 +524,9 @@
+ 
+     if (!initialised) {
+         dmrLink_init(&receiver, onEvent, NULL);
++#ifdef CONFIG_FAST_COPY
++        receiver.demod.onBurst = fastCopyBurst;
++#endif
+ #if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
+         keyring_loadText(c62KeysText);
+ #endif
+@@ -575,8 +663,12 @@
+ static bool txKeyed(const rtxStatus_t *rtx)
+ {
+     /* Transmit Off, or the TX timeout run out */
+-    if (rtx_txBlocked(rtx->opStatus == TX))
++    if (rtx_txBlocked(rtx->opStatus == TX)) {
++#ifdef CONFIG_VOX
++        dmrTxVoxBlocked();
++#endif
+         return false;
++    }
+     bool ptt = platform_getPttStatus();
+     bool vox = false;
+ #ifdef CONFIG_VOX
+@@ -593,6 +685,14 @@
+     return voxUpdate(rtx, busy);
+ }
+ 
++void dmrTxVoxBlocked(void)
++{
++    if (voxKeyed) {
++        voxKeyed = false;
++        voxWaitQuiet = true;
++    }
++}
++
+ void dmrTxVoxOff(void)
+ {
+     if (voxMonitoring)
+@@ -626,6 +726,100 @@
+ }
+ #endif
+ 
++#ifdef CONFIG_DMR_TX_VOICE
++/** DMR's silence frame as the 49 bits the encoder works on */
++static void txSilentInit(void)
++{
++    static uint8_t speech[216], burst[264];
++    static dmrAmbeFrame frames[DMR_VOICE_FRAMES];
++
++    dmrTx_silence(speech);
++    memcpy(&burst[0], &speech[0], 108);
++    memset(&burst[108], 0, 48);
++    memcpy(&burst[156], &speech[108], 108);
++    dmrVoice_frames(burst, frames);
++    char d[DMR_TX_AMBE_BITS];
++    mbe_decodeAmbe3600x2450Frame(frames[0], d, NULL);
++    for (unsigned i = 0; i < DMR_TX_AMBE_BITS; i++)
++        txSilent[i] = (uint8_t)(d[i] & 1);
++}
++
++/**
++ * Move the encoder's frames to ours: a burst and the margin, no more (what
++ * is left stays queued and the delay stays short; asking for more than
++ * the encoder has made would also count as a late take)
++ */
++static void txSpeechFill(void)
++{
++    uint8_t f[DMR_TX_AMBE_BITS];
++    uint32_t frames, before, after, encodeUs;
++
++    while (txSpeech.count < DMR_TX_BURST_FRAMES + DMR_TX_SPEECH_MARGIN) {
++        dmrTxVoice_stats(&frames, &before, &encodeUs);
++        if (!dmrTxVoice_ambe49(f, 1))
++            break;
++        /* The encoder was late and a stand-in came: not speech, and not
++         * kept: the next burst is padded here, with the margin kept */
++        dmrTxVoice_stats(&frames, &after, &encodeUs);
++        if (after != before)
++            break;
++        dmrTxSpeech_push(&txSpeech, f);
++    }
++}
++
++/** The speech all sent: the encoder's and ours */
++static bool txSpeechDrained(void)
++{
++    return dmrTxVoice_drained() && txSpeech.count == 0;
++}
++
++/**
++ * The speech of burst n of a superframe, encrypted if the call is.
++ * Frames in hand go out three at a time with a margin kept (DmrTx.h).
++ */
++static void txSpeechBurst(uint8_t *speech, unsigned pos)
++{
++    static uint8_t frames[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS];
++    static dmrAmbeFrame coded[DMR_VOICE_FRAMES];
++    char bits[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS];
++    uint8_t aesStream[DMR_CRYPT_AES_STREAM];
++
++    txSpeechFill();
++    unsigned used = dmrTxSpeech_burst(&txSpeech, dmrTxVoice_drained(),
++                                      txSilent, frames);
++    /* A clear burst without speech is DMR's silence burst, as it was */
++    if (used == 0 && !txEncrypted && !txAes && txBp == 0 && txHbpLen == 0) {
++        dmrTx_silence(speech);
++        return;
++    }
++    for (unsigned i = 0; i < DMR_TX_BURST_FRAMES; i++)
++        for (unsigned k = 0; k < DMR_TX_AMBE_BITS; k++)
++            bits[i][k] = (char)frames[i][k];
++    if (txAes)
++        dmrCrypt_aesKeystream(txAesKey, txMi, aesStream);
++    for (unsigned i = 0; i < DMR_TX_BURST_FRAMES; i++) {
++        if (txAes)
++            dmrCrypt_aesFrame(aesStream, pos * DMR_TX_BURST_FRAMES + i,
++                              bits[i]);
++        else if (txEncrypted)
++            dmrCrypt_frame(txKey, txMi, pos * DMR_TX_BURST_FRAMES + i,
++                           bits[i]);
++        else if (txBp != 0)
++            dmrCrypt_bpFrame(txBp, bits[i]);
++        else if (txHbpLen != 0)
++            dmrCrypt_hbpFrame(txHbp, txHbpLen, pos * DMR_TX_BURST_FRAMES + i,
++                              false, bits[i]);
++        mbe_encodeAmbe3600x2450Frame(bits[i], coded[i]);
++    }
++    dmrVoice_pack(coded, speech);
++}
++#else
++static bool txSpeechDrained(void)
++{
++    return dmrTxVoice_drained();
++}
++#endif
++
+ /** Start a call: the transmitter on, the modulator's output stream open */
+ static bool txBegin(const rtxStatus_t *rtx)
+ {
+@@ -638,25 +832,55 @@
+     outer = -outer;
+ #endif
+     dmrMod_init(&txMod, outer);
++#ifdef CONFIG_DMR_TX_PULSED
++    dmrMod_setPulsed(&txMod, true);
++    dmrPulse_times(&txPulseTimes, C62_DMR_TX_PULSE_OFFSET_US,
++                   C62_DMR_TX_PULSE_GUARD_US);
++#endif
+ 
+     txCall.group = true;
+     txCall.dst = dmrTx_talkgroup(state.settings.dmrTxTg);
+     txCall.src = dmrTx_radioId(state.settings.dmrTxId);
+     txCc = dmrTx_colourCode(state.settings.dmrTxCc);
++    txSlots = dmrTx_slot(state.settings.dmrTxSlot ? 2 : 1);
++    txCall.slot = txSlots;
+     /* A channel with a key: encrypted, from a new MI, never 0 */
+-    txEncrypted = channelKey(rtx->txFrequency, txKey, &txKeyId);
+-    /* Else the channel's Basic Privacy key (KEY(DMR, BP, ...)), as received
+-     * with: a scrambler, sent with no PI header */
++    txEncrypted = channelKey(txKey, &txKeyId);
++    /* Else an AES-256 key (KEY(DMR, AES256, ...)), or the channel's Basic
++     * Privacy key (KEY(DMR, BP, ...)), as received with: a scrambler, sent
++     * with no PI header */
++    txAes = false;
+     txBp = 0;
++    txHbpLen = 0;
+     if (!txEncrypted) {
+-        int ch = chlist_find(state.channel.name, sizeof(state.channel.name),
+-                             OPMODE_DMR);
+-        const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
+-        if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP && e->key[0] != 0)
+-            txBp = e->key[0];
++        int ch = state_listChannel(OPMODE_DMR);
++#ifdef CONFIG_CHLIST
++        uint8_t alg, kid, akey[32];
++        size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
++        if (chlist_channelKey(ci, KEYRING_PROTO_DMR, &alg, &kid, akey)
++            && alg == KEYRING_ALG_AES256) {
++            txAes = true;
++            memcpy(txAesKey, akey, sizeof(txAesKey));
++            txKeyId = kid;
++        }
++#endif
++        if (!txAes) {
++            const struct keyringEntry *e =
++                keyring_find(KEYRING_PROTO_DMR, 0, ch);
++            if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP && e->key[0] != 0)
++                txBp = e->key[0];
++            /* Hytera Basic Privacy (KEY(DMR, HBP, ...)): the same, with
++             * Hytera's feature set ID in the link control */
++            else if (e != NULL && e->alg == KEYRING_ALG_HYTERA_BP
++                     && dmrCrypt_hbpKeyLen(e->keyLen)) {
++                memcpy(txHbp, e->key, e->keyLen);
++                txHbpLen = e->keyLen;
++            }
++        }
+     }
+-    txCall.privacy = txEncrypted || (txBp != 0);
+-    txCall.basic = !txEncrypted && (txBp != 0);
++    txCall.privacy = txEncrypted || txAes || (txBp != 0) || (txHbpLen != 0);
++    txCall.basic = !txEncrypted && !txAes && (txBp != 0 || txHbpLen != 0);
++    txCall.hytera = !txEncrypted && !txAes && txBp == 0 && txHbpLen != 0;
+ #ifdef __ZEPHYR__
+     txMi = k_cycle_get_32() ^ ((uint32_t)getTick() << 16);
+ #else
+@@ -686,7 +910,16 @@
+ 
+     memset(txBuffer, 0, sizeof(txBuffer));
+     bool voice = dmrTxVoice_start();
++#ifdef CONFIG_DMR_TX_VOICE
++    dmrTxSpeech_reset(&txSpeech);
++    txSilentInit();
++#endif
++    /* The amplifier is on from here: the first burst, the headers, starts
++     * with RF on, and txNext() switches it off after the burst */
+     radio_enableTx();
++#ifdef CONFIG_DMR_TX_PULSED
++    txPulse_open();
++#endif
+     txPath = audioPath_request(SOURCE_MCU, SINK_RTX, PRIO_TX);
+     if (txPath < 0)
+         return false;
+@@ -695,16 +928,33 @@
+     if (txStream < 0)
+         return false;
+     txIdle = outputStream_getIdleBuffer(txStream);
+-    DLOG("dmr tx on %lu.%05lu: TG %lu from %lu, CC%u, %s",
++#ifdef CONFIG_DMR_TX_PULSED
++    DLOG("dmr tx pulsed: PA on %ld to off %ld us from the period start "
++         "(offset %ld, guard %lu us), audio latency %ld us",
++         (long)txPulseTimes.onUs, (long)txPulseTimes.offUs,
++         (long)C62_DMR_TX_PULSE_OFFSET_US,
++         (unsigned long)C62_DMR_TX_PULSE_GUARD_US, (long)txPulse_latencyUs());
++#else
++    DLOG("dmr tx continuous: carrier on throughout");
++#endif
++    DLOG("dmr tx on %lu.%05lu: %s, TG %lu from %lu, CC%u, %s",
+          (unsigned long)(rtx->txFrequency / 1000000),
+          (unsigned long)(rtx->txFrequency % 1000000 / 10),
++         (txSlots == 1) ? "TS1 direct" :
++         (txSlots == 2) ? "TS2 direct" : "simplex",
+          (unsigned long)txCall.dst, (unsigned long)txCall.src, txCc,
+          voice ? "speech" : "silence");
+     if (txEncrypted)
+         DLOG("dmr tx encrypted: Enhanced Privacy, key ID %u, MI %08lx", txKeyId,
+              (unsigned long)txMi);
++    else if (txAes)
++        DLOG("dmr tx encrypted: AES-256, key ID %u, MI %08lx", txKeyId,
++             (unsigned long)txMi);
+     else if (txBp != 0)
+-        DLOG("dmr tx scrambled: Basic Privacy, key %u", txBp);
++        DLOG("dmr tx scrambled: Basic Privacy"); /* No key in logs */
++    else if (txHbpLen != 0)
++        DLOG("dmr tx scrambled: Hytera Basic Privacy, %u-bit key",
++             (unsigned)txHbpLen * 8);
+     return true;
+ }
+ 
+@@ -717,6 +967,27 @@
+         audioPath_release(txPath);
+     txStream = -1;
+     txPath = -1;
++#ifdef CONFIG_DMR_TX_PULSED
++    /* No switch after this: then the transmitter off for good */
++    txPulse_close();
++    struct dmrPulseStats ps;
++    txPulse_stats(&ps);
++    DLOG("dmr tx pulse: %lu switches (%lu on, %lu off), on %ld..%ld us, off "
++         "%ld..%ld us after the buffer hand-over; %lu late (max %lu us), "
++         "%lu dropped, switch up to %lu us",
++         (unsigned long)ps.switches, (unsigned long)ps.ons,
++         (unsigned long)ps.offs, (long)ps.onMin, (long)ps.onMax,
++         (long)ps.offMin, (long)ps.offMax, (unsigned long)ps.late,
++         (unsigned long)ps.lateMax, (unsigned long)ps.dropped,
++         (unsigned long)ps.durMax);
++#ifdef CONFIG_DMR_TX_RAMP
++    DLOG("dmr tx ramp: %lu bias steps (%lu late), up to %lu us each; "
++         "%u us in %u steps",
++         (unsigned long)ps.biases, (unsigned long)ps.biasLate,
++         (unsigned long)ps.biasDurMax, (unsigned)C62_DMR_TX_RAMP_US,
++         (unsigned)C62_DMR_TX_RAMP_STEPS);
++#endif
++#endif
+     radio_disableRtx();
+     dmrTxVoice_stop();
+ #ifdef __ZEPHYR__
+@@ -730,9 +1001,16 @@
+     dmrTxVoice_micLevel(&micPeak, &micRms, &micGain);
+     DLOG("dmr tx off: %u bursts, %lu ms, gap up to %lu ms", txSeq,
+          (unsigned long)(getTick() - txStart), (unsigned long)txGapMax);
++#ifdef CONFIG_DMR_TX_VOICE
++    DLOG("dmr tx speech: %lu frames, %u bursts short (%u frames silent), "
++         "%lu late takes, encode up to %lu us",
++         (unsigned long)frames, txSpeech.shortBursts, txSpeech.silentFrames,
++         (unsigned long)underruns, (unsigned long)encodeUs);
++#else
+     DLOG("dmr tx speech: %lu frames, %lu bursts silent, encode up to %lu us",
+          (unsigned long)frames, (unsigned long)underruns,
+          (unsigned long)encodeUs);
++#endif
+     DLOG("dmr tx mic: peak %lu, rms %lu, gain x%lu", (unsigned long)micPeak,
+          (unsigned long)micRms, (unsigned long)micGain);
+ }
+@@ -745,6 +1023,7 @@
+ static bool txNext(const rtxStatus_t *rtx)
+ {
+     uint8_t bits[DMR_BURST_BITS];
++    txCall.slot = txSlots;
+ 
+     /* Let go (or VOX quiet): the speech said by then and the roger beep go
+      * out, then the call ends at the end of a superframe */
+@@ -764,23 +1043,29 @@
+ 
+     if (txSeq < TX_HEADERS) {
+         /* Encrypted: the last header is the PI header, with the MI */
+-        if (txEncrypted && txSeq == TX_HEADERS - 1)
+-            dmrTx_piBurst(bits, txCc, DMR_CRYPT_ALG_RC4, txKeyId, txMi,
+-                          txCall.dst);
++        if ((txEncrypted || txAes) && txSeq == TX_HEADERS - 1)
++            dmrTx_piBurst(bits, txCc,
++                          txAes ? DMR_CRYPT_ALG_AES256 : DMR_CRYPT_ALG_RC4,
++                          txKeyId, txMi, txCall.dst, txSlots);
+         else
+             dmrTx_lcBurst(bits, txCc, DMR_DT_VOICE_LC_HEADER, &txCall);
+     } else if (!txEnding) {
+         static uint8_t speech[216];
+         unsigned n = (txSeq - TX_HEADERS) % 6;
+         /* Each superframe after the first: the next MI */
+-        if (txEncrypted && n == 0 && txSeq != TX_HEADERS)
+-            txMi = dmrCrypt_nextMi(txMi);
+-        if (!dmrTxVoice_burst(speech, txEncrypted ? txKey : NULL, txMi, n,
+-                              txBp))
++        if ((txEncrypted || txAes) && n == 0 && txSeq != TX_HEADERS)
++            txMi = txAes ? dmrCrypt_aesNextMi(txMi) : dmrCrypt_nextMi(txMi);
++#ifdef CONFIG_DMR_TX_VOICE
++        txSpeechBurst(speech, n);
++#else
++        if (!dmrTxVoice_burst(speech, txEncrypted ? txKey : NULL,
++                              txAes ? txAesKey : NULL, txMi, n, txBp,
++                              txHbp, txHbpLen))
+             dmrTx_silence(speech);
++#endif
+         dmrTx_voiceBurst(bits, txCc, n, &txCall, speech);
+         if ((n == 5) && txFinishing
+-            && (dmrTxVoice_drained()
++            && (txSpeechDrained()
+                 || (getTick() - txFinishStart > TX_FINISH_MAX_MS)))
+             txEnding = true;
+     } else if (txLeft > 0) {
+@@ -792,6 +1077,11 @@
+ 
+     dmrMod_period(&txMod, bits, txIdle);
+     outputStream_sync(txStream, true);
++#ifdef CONFIG_DMR_TX_PULSED
++    /* The period just handed over starts at the DAC one latency after the
++     * boundary this returned at */
++    txPulse_schedule(&txPulseTimes);
++#endif
+     txIdle = outputStream_getIdleBuffer(txStream);
+     long long now = getTick();
+     if (txLast != 0 && now - txLast > txGapMax)
+@@ -907,7 +1197,18 @@
+ #if defined(__ZEPHYR__) && defined(CONFIG_TETRA_LOG)
+     uint32_t start = k_cycle_get_32();
+ #endif
++    dmrDemod_setSlotOnly(&receiver.demod, state.settings.dmrSlotFilter);
+     dmrLink_process(&receiver, block.data, (unsigned)block.len);
++#ifdef CONFIG_FAST_COPY
++    /* Fast copy read the colour code with the other polarity: a call
++     * joined late, never a data burst to learn it from. Flipped here, the
++     * receiver decodes the call too */
++    if (fastCopy_dmrFlip()) {
++        dmrDemod_setInverted(&receiver.demod, !receiver.demod.inverted);
++        dmrLink_reset(&receiver);
++        DLOG("dmr fast copy: polarity flipped");
++    }
++#endif
+ #if defined(__ZEPHYR__) && defined(CONFIG_TETRA_LOG)
+     /* Processing time against the samples' time, for the log */
+     busyCycles += k_cycle_get_32() - start;
 diff -ruN a/openoveja-c62/src/rtx/OpMode_NXDN.cpp b/openoveja-c62/src/rtx/OpMode_NXDN.cpp
 --- a/openoveja-c62/src/rtx/OpMode_NXDN.cpp	2026-12-23 19:17:40.784381990 +0000
-+++ b/openoveja-c62/src/rtx/OpMode_NXDN.cpp	2026-12-23 19:19:47.337257268 +0000
++++ b/openoveja-c62/src/rtx/OpMode_NXDN.cpp	2026-12-25 10:16:56.090562850 +0000
 @@ -391,6 +391,7 @@
              break;
          case NXDN_EV_VOICE:
@@ -96,9 +2393,229 @@ diff -ruN a/openoveja-c62/src/rtx/OpMode_NXDN.cpp b/openoveja-c62/src/rtx/OpMode
      enum nxdnTrunkAction a = nxdnTrunk_tick(&trunk, now);
      if (a != NXDN_TRUNK_STAY) {
          if (trying && trunk.away)
+diff -ruN a/openoveja-c62/src/rtx/OpMode_P25.cpp b/openoveja-c62/src/rtx/OpMode_P25.cpp
+--- a/openoveja-c62/src/rtx/OpMode_P25.cpp	2026-12-23 19:17:40.784403340 +0000
++++ b/openoveja-c62/src/rtx/OpMode_P25.cpp	2026-12-25 10:16:46.290635725 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -46,6 +46,9 @@
+ #include "protocols/M17/DSP.hpp"
+ #include "protocols/P25/P25Mod.h"
+ #include "protocols/P25/P25Tx.h"
++#include "protocols/P25/P25Crypt.h"
++#include "core/aes.h"
++#include "core/keyring.h"
+ #include "rtx/OpMode_DMR.hpp"
+ #ifdef CONFIG_ROGER_BEEP
+ #include "core/roger_beep.h"
+@@ -722,9 +725,15 @@
+ #endif
+ #define TX_FINISH_MAX_MS 3000
+ /* Outer deviation 1800 Hz (C4FM: +-600 and +-1800 Hz), as M17's 2400 Hz is
+- * reached (OpMode_DMR.cpp), scaled */
++ * reached (OpMode_DMR.cpp), scaled. The samples are 1500 Hz's: the filter's
++ * peaks go over twice the outer level and clipped at 1800; the BK4819's TX
++ * deviation makes up for it (C62_P25_TX_REG40, radio_C62.cpp) */
+ #define M17_RRC_GAIN 23000.0f
++#ifdef PLATFORM_C62
++#define P25_OVER_M17 (1500.0f / 2400.0f)
++#else
+ #define P25_OVER_M17 (1800.0f / 2400.0f)
++#endif
+ 
+ /* DMR's transmit buffer (OpMode_DMR.cpp): two periods of 60 ms fit */
+ extern int16_t dmrTxBuffer[2 * DMR_MOD_PERIOD_SAMPLES];
+@@ -736,16 +745,26 @@
+ static uint8_t txSym[P25_MOD_PERIOD_SYMBOLS + P25_FRAME_MAX];
+ static unsigned txFill;
+ static uint8_t txVoice[P25_LDU_VOICE][P25_IMBE_BITS];
++/* Speech from the encoder waiting for its LDU (P25Tx.h) */
++static struct p25TxSpeech txSpeech;
++static uint8_t txOne[P25_IMBE_BITS];
+ static uint8_t txLc[9];
+ static uint16_t txNac;
+ static uint16_t txTg;     /* Talkgroup called, read at key up */
+ static uint32_t txSrc;    /* This radio's ID, read at key up */
+ static struct p25TxCrypt txCrypt;
++static bool txEnc;             /* AES-256 encrypting this call */
++static uint8_t txAesKey[32];
++static size_t txAesKeyBytes;
++static uint64_t txMiVoice;     /* The current superframe's MI */
++static uint8_t txKs[P25_CRYPT_OCTETS];
+ static unsigned txLdus;   /* LDUs built in this call */
+ static unsigned txSilent; /* Voice frames sent with silence */
++static bool txPreamble;   /* The key-up preamble built */
+ static bool txHeader;     /* The HDU built */
+ static bool txFinishing;  /* Let go: the rest of the speech going out */
+ static bool txDone;       /* The terminator built */
++static bool txTdu;        /* And the simple terminator after it */
+ static long long txFinishStart;
+ static long long txStart;
+ static pathId txPath = -1;
+@@ -760,8 +779,12 @@
+ static bool txKeyed(const rtxStatus_t *rtx)
+ {
+     /* Transmit Off, or the TX timeout run out */
+-    if (rtx_txBlocked(rtx->opStatus == TX))
++    if (rtx_txBlocked(rtx->opStatus == TX)) {
++#ifdef CONFIG_VOX
++        dmrTxVoxBlocked();
++#endif
+         return false;
++    }
+     bool ptt = platform_getPttStatus();
+     bool vox = false;
+ #ifdef CONFIG_VOX
+@@ -817,12 +840,44 @@
+     p25Tx_lcGroup(txTg, txSrc, 0, txLc);
+     memset(&txCrypt, 0, sizeof(txCrypt));
+     txCrypt.algId = P25_ALG_CLEAR;
++    txEnc = false;
++#ifdef CONFIG_CHLIST
++    /* A channel with an AES-256 key (KEY(P25, AES256, keyId, 64 hex)):
++     * encrypt this transmission with it, from a fresh random MI */
++    {
++        int ch = state_listChannel(OPMODE_P25);
++        size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
++        uint8_t alg, keyId, key[32];
++        if (chlist_channelKey(ci, KEYRING_PROTO_P25, &alg, &keyId, key)
++            && alg == KEYRING_ALG_AES256) {
++            txEnc = true;
++            memcpy(txAesKey, key, sizeof(txAesKey));
++            txAesKeyBytes = AES_256_KEY_BYTES;
++#ifdef __ZEPHYR__
++            txMiVoice = ((uint64_t)k_cycle_get_32() << 32)
++                        ^ ((uint64_t)getTick() << 8) ^ k_cycle_get_32();
++#else
++            txMiVoice = (uint64_t)getTick() * 2654435761u;
++#endif
++            if (txMiVoice == 0)
++                txMiVoice = 1;
++            txCrypt.algId = P25_ALG_AES256;
++            txCrypt.keyId = keyId;
++            for (int i = 0; i < 8; i++)
++                txCrypt.mi[i] = (uint8_t)(txMiVoice >> (56 - 8 * i));
++            txCrypt.mi[8] = 0;
++        }
++    }
++#endif
+     txFill = 0;
+     txLdus = 0;
+     txSilent = 0;
++    p25TxSpeech_reset(&txSpeech);
++    txPreamble = false;
+     txHeader = false;
+     txFinishing = false;
+     txDone = false;
++    txTdu = false;
+     txStart = getTick();
+ 
+     memset(dmrTxBuffer, 0, sizeof(dmrTxBuffer));
+@@ -839,6 +894,8 @@
+     txIdle = outputStream_getIdleBuffer(txStream);
+     PLOG("p25 tx on %s: TG %u from %u, NAC %03x, %s", mhz(rtx->txFrequency),
+          (unsigned)txTg, (unsigned)txSrc, txNac, voice ? "speech" : "silence");
++    if (txEnc)
++        PLOG("p25 tx encrypted: AES-256, key ID %u", (unsigned)txCrypt.keyId);
+     return true;
+ }
+ 
+@@ -856,9 +913,9 @@
+     uint32_t frames, underruns, encodeUs;
+     dmrTxVoice_stats(&frames, &underruns, &encodeUs);
+     PLOG("p25 tx off: %u LDUs, %lu ms; speech %lu frames, %u voice frames "
+-         "silent, encode up to %lu us",
++         "silent, %u LDUs short, encode up to %lu us",
+          txLdus, (unsigned long)(getTick() - txStart), (unsigned long)frames,
+-         txSilent, (unsigned long)encodeUs);
++         txSilent, (unsigned)txSpeech.shortLdus, (unsigned long)encodeUs);
+ }
+ 
+ /**
+@@ -885,22 +942,52 @@
+ 
+     uint8_t *out = &txSym[txFill];
+     unsigned n;
+-    if (!txHeader) {
++    if (!txPreamble) {
++        /* While the transmitter settles: the HDU was lost at key-up in one
++         * of two calls recorded with an SDR (2026-12-14) */
++        n = p25Tx_preamble(P25_TX_PREAMBLE_SYMBOLS, out);
++        txPreamble = true;
++    } else if (!txHeader) {
+         n = p25Tx_hdu(txNac, txTg, 0, &txCrypt, out);
+         txHeader = true;
+     } else if (txDone) {
+-        return false;
++        if (txTdu)
++            return false;
++        /* The simple terminator too, as OP25's and MMDVMHost's transmitters
++         * end: a receiver that missed the TDULC still ends the call */
++        n = p25Tx_tdu(txNac, out);
++        txTdu = true;
+     } else if (txLdus % 2 == 0 && txFinishing
+-               && (dmrTxVoice_drained()
++               && ((dmrTxVoice_drained() && txSpeech.count == 0)
+                    || (getTick() - txFinishStart > TX_FINISH_MAX_MS))) {
+         /* A superframe ended and nothing more to say */
+         n = p25Tx_tdulc(txNac, txLc, out);
+         txDone = true;
+     } else {
+-        for (unsigned j = 0; j < P25_LDU_VOICE; j++) {
+-            if (!dmrTxVoice_imbe(txVoice[j])) {
+-                p25Tx_silence(txVoice[j]);
+-                txSilent++;
++        /* The speech encoded by now, then this LDU's frames from it: a
++         * short LDU pads in front and keeps a few back (P25Tx.h) */
++        while (!p25TxSpeech_full(&txSpeech) && dmrTxVoice_imbe(txOne))
++            p25TxSpeech_push(&txSpeech, txOne);
++        bool last = txFinishing && dmrTxVoice_drained();
++        txSilent += P25_LDU_VOICE - p25TxSpeech_ldu(&txSpeech, last, txVoice);
++        if (txEnc) {
++            if (txLdus % 2 == 0) {
++                /* A new superframe: step the MI (not on the first), make its
++                 * keystream, encrypt LDU1's frames 0..8 */
++                if (txLdus != 0)
++                    txMiVoice = p25Crypt_nextMi(txMiVoice);
++                p25Crypt_keystream(txAesKey, txAesKeyBytes, txMiVoice, txKs);
++                for (unsigned j = 0; j < P25_LDU_VOICE; j++)
++                    p25Crypt_applyFrame(txKs, j, txVoice[j]);
++            } else {
++                /* LDU2: encrypt frames 9..17, and carry the next
++                 * superframe's MI in the ESS for the receiver */
++                for (unsigned j = 0; j < P25_LDU_VOICE; j++)
++                    p25Crypt_applyFrame(txKs, P25_LDU_VOICE + j, txVoice[j]);
++                uint64_t miNext = p25Crypt_nextMi(txMiVoice);
++                for (int i = 0; i < 8; i++)
++                    txCrypt.mi[i] = (uint8_t)(miNext >> (56 - 8 * i));
++                txCrypt.mi[8] = 0;
+             }
+         }
+         n = (txLdus % 2 == 0) ? p25Tx_ldu1(txNac, txLc, txVoice, out) :
+@@ -1037,6 +1124,15 @@
+ void OpMode_P25::disable()
+ {
+     startRx = false;
++    startTx = false;
++#ifdef CONFIG_P25_TX
++    /* The mode changed while transmitting: let the audio path go, or no
++     * mode could transmit again */
++    if (txStream >= 0 || txPath >= 0) {
++        txEnd();
++        platform_ledOff(RED);
++    }
++#endif
+ #ifdef __ZEPHYR__
+     if (rxPrioRaised) {
+         k_thread_priority_set(k_current_get(), rxPrio);
 diff -ruN a/openoveja-c62/src/rtx/rtx.cpp b/openoveja-c62/src/rtx/rtx.cpp
 --- a/openoveja-c62/src/rtx/rtx.cpp	2026-12-23 19:17:40.784440817 +0000
-+++ b/openoveja-c62/src/rtx/rtx.cpp	2026-12-23 19:18:11.067680523 +0000
++++ b/openoveja-c62/src/rtx/rtx.cpp	2026-12-25 10:16:13.191202789 +0000
 @@ -16,6 +16,12 @@
  #ifdef CONFIG_DMR_RX
  #include "rtx/OpMode_DMR.hpp"
@@ -140,7 +2657,7 @@ diff -ruN a/openoveja-c62/src/rtx/rtx.cpp b/openoveja-c62/src/rtx/rtx.cpp
  
 diff -ruN a/openoveja-c62/src/ui/default/ui.c b/openoveja-c62/src/ui/default/ui.c
 --- a/openoveja-c62/src/ui/default/ui.c	2026-12-23 19:17:40.784482400 +0000
-+++ b/openoveja-c62/src/ui/default/ui.c	2026-12-23 19:18:44.825661088 +0000
++++ b/openoveja-c62/src/ui/default/ui.c	2026-12-25 10:16:13.191809059 +0000
 @@ -1031,7 +1031,7 @@
              break;
          case 5:
@@ -165,7 +2682,7 @@ diff -ruN a/openoveja-c62/src/ui/default/ui.c b/openoveja-c62/src/ui/default/ui.
              size_t m = 0;
 diff -ruN a/openoveja-c62/src/ui/default/ui_main.c b/openoveja-c62/src/ui/default/ui_main.c
 --- a/openoveja-c62/src/ui/default/ui_main.c	2026-12-23 19:17:40.784528230 +0000
-+++ b/openoveja-c62/src/ui/default/ui_main.c	2026-12-23 19:18:44.827213965 +0000
++++ b/openoveja-c62/src/ui/default/ui_main.c	2026-12-25 10:16:13.191979198 +0000
 @@ -18,6 +18,12 @@
  #ifdef CONFIG_DMR_RX
  #include "protocols/DMR/DmrStatus.h"
@@ -427,7 +2944,7 @@ diff -ruN a/openoveja-c62/src/ui/default/ui_main.c b/openoveja-c62/src/ui/defaul
                                  meter_width,
 diff -ruN a/openoveja-c62/src/ui/default/ui_menu.c b/openoveja-c62/src/ui/default/ui_menu.c
 --- a/openoveja-c62/src/ui/default/ui_menu.c	2026-12-23 19:17:40.784545443 +0000
-+++ b/openoveja-c62/src/ui/default/ui_menu.c	2026-12-23 19:18:44.826347787 +0000
++++ b/openoveja-c62/src/ui/default/ui_menu.c	2026-12-25 10:16:13.192066028 +0000
 @@ -1335,6 +1335,16 @@
          case OPMODE_DMR:
              gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          DMR");
@@ -447,7 +2964,7 @@ diff -ruN a/openoveja-c62/src/ui/default/ui_menu.c b/openoveja-c62/src/ui/defaul
              gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          M17");
 diff -ruN a/platform/drivers/baseband/radio_C62.cpp b/platform/drivers/baseband/radio_C62.cpp
 --- a/platform/drivers/baseband/radio_C62.cpp	2026-12-23 19:17:40.786668833 +0000
-+++ b/platform/drivers/baseband/radio_C62.cpp	2026-12-23 19:18:11.067958677 +0000
++++ b/platform/drivers/baseband/radio_C62.cpp	2026-12-25 10:16:13.202065609 +0000
 @@ -144,12 +144,13 @@
  
  /**
@@ -483,14 +3000,14 @@ diff -ruN a/platform/drivers/baseband/radio_C62.cpp b/platform/drivers/baseband/
      gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_TX_PA);
 diff -ruN a/platform/targets/c62/CMakeLists.txt b/platform/targets/c62/CMakeLists.txt
 --- a/platform/targets/c62/CMakeLists.txt	2026-12-23 19:17:40.792912892 +0000
-+++ b/platform/targets/c62/CMakeLists.txt	2026-12-23 19:18:11.066792130 +0000
++++ b/platform/targets/c62/CMakeLists.txt	2026-12-25 10:17:30.113182334 +0000
 @@ -81,6 +81,14 @@
  #   DmrLink.h), the talker alias, the colour code. Receive only: the radio
  #   never transmits in this mode. The speech is not played yet.
  option(C62_DMR "DMR receive mode" ON)
 +# C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
-+#   Receive only. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
-+option(C62_NXDN "NXDN receive mode" ON)
++#   Receive only. OFF by default: -DC62_NXDN=ON. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
++option(C62_NXDN "NXDN receive mode" OFF)
 +option(C62_P25 "P25 receive mode" ON)
 +# C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 +#   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
@@ -499,21 +3016,22 @@ diff -ruN a/platform/targets/c62/CMakeLists.txt b/platform/targets/c62/CMakeList
  set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
  
  if(C62_WIDE_RX)
-@@ -159,22 +167,107 @@
+@@ -159,22 +167,109 @@
      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/TETRA/TetraSpeech.c)
  endif()
  
+-if(C62_DMR)
 +if(C62_DMR OR C62_NXDN OR C62_P25)
 +  # The three digital modes share DMR's speech glue (DmrSpeech.c: a silent
 +  # stub without C62_DMR_VOICE) and the receiver's state in PSRAM
-+  target_sources(app PRIVATE
+   target_sources(app PRIVATE
 +    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
 +    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
-+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c)
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/core/aes.c)
 +endif()
- if(C62_DMR)
-   target_sources(app PRIVATE
--    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
++if(C62_DMR)
++  target_sources(app PRIVATE
      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrDemod.c
      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrAlias.c
      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrLink.c
@@ -543,6 +3061,7 @@ diff -ruN a/platform/targets/c62/CMakeLists.txt b/platform/targets/c62/CMakeList
 +    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
 +    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
 +    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Crypt.c
 +    ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
 +  target_compile_definitions(app PRIVATE CONFIG_P25_RX)
 +endif()

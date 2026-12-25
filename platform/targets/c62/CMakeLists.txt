@@ -82,8 +82,8 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 #   never transmits in this mode. The speech is not played yet.
 option(C62_DMR "DMR receive mode" ON)
 # C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
-#   Receive only. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
-option(C62_NXDN "NXDN receive mode" ON)
+#   Receive only. OFF by default: -DC62_NXDN=ON. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
+option(C62_NXDN "NXDN receive mode" OFF)
 option(C62_P25 "P25 receive mode" ON)
 # C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
@@ -173,7 +173,8 @@ if(C62_DMR OR C62_NXDN OR C62_P25)
   target_sources(app PRIVATE
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSpeech.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrVoice.c
-    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c)
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrFec.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/core/aes.c)
 endif()
 if(C62_DMR)
   target_sources(app PRIVATE
@@ -204,6 +205,7 @@ if(C62_P25)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25P2.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Status.c
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Trunk.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Crypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
   target_compile_definitions(app PRIVATE CONFIG_P25_RX)
 endif()

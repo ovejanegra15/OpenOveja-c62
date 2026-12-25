@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -69,14 +69,26 @@ static void endCall(struct dmrLink *l, struct dmrLinkSlot *s)
     dmrAlias_reset(&s->alias);
 }
 
-/** A superframe begins (voice burst A): the next MI, past the first */
-static void nextSuperframe(struct dmrLinkSlot *s)
+/* A superframe, 360 ms, in samples of the demodulator */
+#define SUPERFRAME_SAMPLES 8640
+
+/**
+ * A superframe begins (voice burst A): the next MI, past the first. By the
+ * time gone, not by the bursts A heard: a fade can hide some of them
+ */
+static void nextSuperframe(struct dmrLink *l, struct dmrLinkSlot *s)
 {
+    uint32_t gone = l->demod.n - s->miAt;
+
+    s->miAt = l->demod.n;
     if (!s->miKnown)
         return;
-    if (s->miFresh)
+    if (s->miFresh) {
         s->miFresh = false;
-    else
+        return;
+    }
+    for (uint32_t k = (gone + SUPERFRAME_SAMPLES / 2) / SUPERFRAME_SAMPLES;
+         k > 0; k--)
         s->mi = dmrCrypt_nextMi(s->mi);
 }
 
@@ -406,6 +418,7 @@ static void dataBurst(struct dmrLink *l, const struct dmrBurst *b,
         ev.u.data.crcOk = infoOk
                        && crc == (((uint16_t)info[10] << 8) | info[11]);
         ev.u.data.csbko = info[0] & 0x3f;
+        ev.u.data.fid = info[1];
     }
     emit(l, &ev);
 
@@ -556,7 +569,7 @@ void dmrLink_burst(void *link, const struct dmrBurst *b)
             votePolarity(l, -1);
         s->voice = true;
         s->pos = 0;
-        nextSuperframe(s);
+        nextSuperframe(l, s);
         s->lastVoice = b->index;
         s->embCount = 0;
         if (s->active)
@@ -573,7 +586,7 @@ void dmrLink_burst(void *link, const struct dmrBurst *b)
          * lost */
         s->pos = (uint8_t)((s->pos + 1) % 6);
         if (s->pos == 0)
-            nextSuperframe(s);
+            nextSuperframe(l, s);
         s->lastVoice = b->index;
         if (s->pos != 0)
             embeddedBurst(l, b, s, slot);

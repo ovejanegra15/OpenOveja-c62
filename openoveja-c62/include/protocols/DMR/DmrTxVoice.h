@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -30,6 +30,14 @@ extern "C" {
 bool dmrTxVoice_start(void);
 
 /**
+ * The level of the microphone's speech in the digital modes with this
+ * encoder: after the automatic gain, so a loud or quiet voice stays even.
+ *
+ * @param steps: of 3 dB, -4 to 4; 0 the usual level.
+ */
+void dmrTxVoice_setMicGain(int8_t steps);
+
+/**
  * Stop: the encoding thread ended, the microphone off.
  */
 void dmrTxVoice_stop(void);
@@ -39,16 +47,23 @@ void dmrTxVoice_stop(void);
  * key is given (Enhanced Privacy, DmrCrypt.h), interleaved.
  *
  * @param speech: 216 bits, one bit per byte, for dmrTx_voiceBurst().
- * @param key: the 40-bit key, NULL for a clear call.
+ * @param key: the 40-bit Enhanced Privacy key, NULL for none.
+ * @param aesKey: the 32-byte AES-256 key, NULL for none; it wins over key.
  * @param mi: with a key, the superframe's MI.
  * @param pos: with a key, the burst in the superframe, 0 (A) to 5 (F).
  * @param bp: Motorola Basic Privacy key index (1 to 255) to scramble with
  * when there is no key, 0 for none.
+ * @param hbp: the Hytera Basic Privacy key to scramble with when there is no
+ * other, NULL for none (DmrCrypt.h).
+ * @param hbpLen: its bytes (5, 16 or 32), 0 for none.
  * @return false if three frames are not ready yet (speech left untouched);
  * with a key, DMR's silence is encrypted in their place, and it is true.
+ * Once the call's first frames went out, frames the encoder is late for are
+ * concealed (the last frame again, then DMR's silence) and it is true.
  */
-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
-                      unsigned pos, uint8_t bp);
+bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
+                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
+                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen);
 
 /**
  * Start for P25 (CONFIG_P25_TX): as dmrTxVoice_start(), the speech encoded
@@ -70,7 +85,8 @@ bool dmrTxVoice_imbe(uint8_t *bits);
  * bits (dmrVoice_packFrame()), not encrypted.
  *
  * @param vch: 288 bits, one bit per byte, for nxdnTx_voiceFrame().
- * @return false if four frames are not ready yet (vch left untouched).
+ * @return false if four frames are not ready yet (vch left untouched);
+ * later in the call, late frames concealed as dmrTxVoice_burst()'s.
  */
 bool dmrTxVoice_frames72(uint8_t *vch);
 
@@ -85,7 +101,8 @@ bool dmrTxVoice_startDstar(void);
  * The speech of the next D-STAR voice frame (dmrTxVoice_startDstar()): one
  * frame encoded, its FEC added.
  * @param bytes: 9 bytes as sent, each byte's lowest bit first.
- * @return false if the frame is not ready yet (bytes left untouched).
+ * @return false if the frame is not ready yet (bytes left untouched);
+ * later in the call, the first late frame is the last one again.
  */
 bool dmrTxVoice_dstar(uint8_t bytes[9]);
 
@@ -94,13 +111,14 @@ bool dmrTxVoice_dstar(uint8_t bytes[9]);
  * mode 2 sends them (dmrTxVoice_start()).
  * @param bits: n frames of 49 bits, one bit per byte.
  * @param n: 1 to 5.
- * @return false if n frames are not ready yet (bits left untouched).
+ * @return false if n frames are not ready yet (bits left untouched);
+ * later in the call, late frames concealed as dmrTxVoice_burst()'s.
  */
 bool dmrTxVoice_ambe49(uint8_t *bits, unsigned n);
 
 /**
  * End the speech: what the microphone has given so far is encoded, then
- * silence, then tones sent as AMBE+2 tone frames (the roger beep).
+ * silence, then tones sent as tone frames (the roger beep).
  * dmrTxVoice_drained() tells when all of it has been taken by
  * dmrTxVoice_burst().
  *
@@ -120,8 +138,10 @@ bool dmrTxVoice_drained(void);
  * Statistics since the last start, for the log.
  *
  * @param frames: frames encoded.
- * @param underruns: voice bursts sent with silence, the speech not ready.
- * @param encodeUs: longest encode of a frame, in microseconds.
+ * @param underruns: voice bursts sent with silence or concealed, the
+ * speech not ready (P25's polls not counted: OpMode_P25 counts its own).
+ * @param encodeUs: longest encode of a frame, in microseconds, wall time
+ * (threads above the encoder's included).
  */
 void dmrTxVoice_stats(uint32_t *frames, uint32_t *underruns,
                       uint32_t *encodeUs);

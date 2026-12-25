@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -46,6 +46,10 @@ struct dmrStatus {
     enum dmrSync sync;    /**< What sent it: base station, mobile... */
     bool ccKnown;
     uint8_t colourCode;   /**< Of the last burst decoded */
+    /** A Tier III control channel was heard (C_ALOHA or C_BCAST, standard
+     * FID): a trunked system. Without it: a base station is Tier II (a
+     * conventional repeater), a mobile Tier I (direct mode) */
+    bool tier3;
     long long lastData;   /**< Tick of the last data or idle burst */
     uint8_t lastDataType; /**< Its data type */
     uint8_t lastDataSlot;

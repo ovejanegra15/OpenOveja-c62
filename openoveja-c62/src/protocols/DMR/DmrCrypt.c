@@ -1,11 +1,12 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
 #include <string.h>
 #include "protocols/DMR/DmrCrypt.h"
+#include "core/aes.h"
 
 void dmrCrypt_rc4(const uint8_t *key, unsigned keyLen, unsigned drop,
                   uint8_t *out, unsigned n)
@@ -61,6 +62,57 @@ void dmrCrypt_frame(const uint8_t key[DMR_CRYPT_KEY_BYTES], uint32_t mi,
         ambeD[n] ^= (char)((ks[n / 8] >> (7 - n % 8)) & 1);
 }
 
+/* The AES IV from the MI, and the next MI (iv[4..7]); LFSR x^32+x^22+x^2+x+1 */
+static uint32_t dmrAesExpandIv(uint32_t mi, uint8_t iv[16])
+{
+    iv[0] = (uint8_t)(mi >> 24);
+    iv[1] = (uint8_t)(mi >> 16);
+    iv[2] = (uint8_t)(mi >> 8);
+    iv[3] = (uint8_t)mi;
+    for (int i = 4; i < 16; i++)
+        iv[i] = 0;
+
+    uint32_t lfsr = mi;
+    for (int x = 32; x < 128; x++) {
+        uint32_t bit = ((lfsr >> 31) ^ (lfsr >> 21) ^ (lfsr >> 1) ^ lfsr) & 1u;
+        lfsr = (lfsr << 1) | bit;
+        iv[x / 8] = (uint8_t)((iv[x / 8] << 1) | bit);
+    }
+    return ((uint32_t)iv[4] << 24) | ((uint32_t)iv[5] << 16)
+           | ((uint32_t)iv[6] << 8) | iv[7];
+}
+
+uint32_t dmrCrypt_aesNextMi(uint32_t mi)
+{
+    uint8_t iv[16];
+    return dmrAesExpandIv(mi, iv);
+}
+
+void dmrCrypt_aesKeystream(const uint8_t key[DMR_CRYPT_AES_KEY_BYTES],
+                           uint32_t mi, uint8_t stream[DMR_CRYPT_AES_STREAM])
+{
+    uint8_t iv[16];
+    uint8_t ks[10 * AES_BLOCK_BYTES];
+
+    dmrAesExpandIv(mi, iv);
+    aes_ofbKeystream(key, AES_256_KEY_BYTES, iv, ks, 10);
+    /* Drop the first block; the next 144 bytes are the keystream */
+    memcpy(stream, ks + AES_BLOCK_BYTES, DMR_CRYPT_AES_STREAM);
+}
+
+void dmrCrypt_aesFrame(const uint8_t stream[DMR_CRYPT_AES_STREAM],
+                       unsigned frame, char ambeD[49])
+{
+    unsigned bit0 = 56u * (frame + 1u);
+
+    for (unsigned n = 0; n < 49; n++) {
+        unsigned b = bit0 + n;
+        if (b / 8 >= DMR_CRYPT_AES_STREAM)
+            break;
+        ambeD[n] ^= (char)((stream[b / 8] >> (7 - b % 8)) & 1u);
+    }
+}
+
 void dmrCrypt_bpFrame(uint8_t keyIndex, char ambeD[49])
 {
     /* The 255 fixed Basic Privacy keys, index 0 unused (DSD-FME bp.h) */
@@ -105,6 +157,67 @@ void dmrCrypt_bpFrame(uint8_t keyIndex, char ambeD[49])
     /* XORed, most significant bit first, over the first 48 of the 49 bits */
     for (unsigned j = 0; j < 48; j++)
         ambeD[j] ^= (char)((k >> (47 - j)) & 1u);
+}
+
+bool dmrCrypt_hbpKeyLen(unsigned len)
+{
+    return len == 5 || len == 16 || len == 32;
+}
+
+bool dmrCrypt_hbpFrame(const uint8_t *key, unsigned keyLen, unsigned frame,
+                       bool skipSilence, char ambeD[49])
+{
+    /* AMBE+2 default silence vector, 56 bits (DSD-FME dsd_mbe.c) */
+    static const uint64_t silence = 0xF801A99F8CE080ull;
+
+    if (key == NULL || !dmrCrypt_hbpKeyLen(keyLen))
+        return false;
+    if (frame > DMR_CRYPT_FRAMES - 1)
+        frame = DMR_CRYPT_FRAMES - 1;
+
+    if (skipSilence) {
+        unsigned n = 0;
+        while (n < 49 && (ambeD[n] & 1) == (int)((silence >> (55 - n)) & 1u))
+            n++;
+        if (n == 49)
+            return false;
+    }
+
+    /* Key bits repeat: bit p of the superframe's stream is key bit
+     * p mod (8 keyLen), most significant bit first (DSD-FME T_Key / pN) */
+    unsigned bits = 8 * keyLen;
+    unsigned p = frame * 49;
+    for (unsigned n = 0; n < 49; n++, p++) {
+        unsigned b = p % bits;
+        ambeD[n] ^= (char)((key[b / 8] >> (7 - b % 8)) & 1u);
+    }
+    return true;
+}
+
+bool dmrCrypt_parseHbpKey(const char *text,
+                          uint8_t key[DMR_CRYPT_HBP_MAX_BYTES],
+                          uint8_t *keyLen)
+{
+    size_t n = strlen(text);
+    uint8_t tmp[DMR_CRYPT_HBP_MAX_BYTES] = { 0 };
+
+    if (n != 10 && n != 32 && n != 64)
+        return false;
+    for (size_t i = 0; i < n; i++) {
+        int d;
+        if (text[i] >= '0' && text[i] <= '9')
+            d = text[i] - '0';
+        else if (text[i] >= 'a' && text[i] <= 'f')
+            d = text[i] - 'a' + 10;
+        else if (text[i] >= 'A' && text[i] <= 'F')
+            d = text[i] - 'A' + 10;
+        else
+            return false;
+        tmp[i / 2] = (uint8_t)((tmp[i / 2] << 4) | d);
+    }
+    memcpy(key, tmp, sizeof(tmp));
+    *keyLen = (uint8_t)(n / 2);
+    return true;
 }
 
 bool dmrCrypt_parseKey(const char *text, uint8_t key[DMR_CRYPT_KEY_BYTES])

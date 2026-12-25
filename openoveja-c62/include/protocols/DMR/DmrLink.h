@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -115,6 +115,7 @@ struct dmrEvent {
             uint8_t colourCode;
             uint8_t dataType;
             uint8_t csbko; /**< CSBK opcode, for DMR_DT_CSBK */
+            uint8_t fid;   /**< Its feature set ID: 0 standard */
             bool crcOk;    /**< CSBK CRC passed */
         } data;
         struct {
@@ -153,6 +154,7 @@ struct dmrLinkSlot {
     uint8_t alg;         /**< PI header algorithm */
     uint8_t keyId;       /**< PI header key ID */
     uint32_t mi;
+    uint32_t miAt;       /**< Sample count of the superframe mi is for */
     struct dmrAlias alias; /**< Talker alias of the call, so far */
     bool active;         /**< A call is on */
     uint32_t lastActive; /**< Burst index of the call's last burst */

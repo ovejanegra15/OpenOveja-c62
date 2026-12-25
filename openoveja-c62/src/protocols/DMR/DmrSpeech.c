@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -75,6 +75,7 @@ static pthread_mutex_t queueMutex = PTHREAD_MUTEX_INITIALIZER;
 #define FRAME_ALG_EP 1        /* DMR Enhanced Privacy */
 #define FRAME_ALG_SCRAMBLER 2 /* NXDN scrambler */
 #define FRAME_ALG_BP 3        /* Motorola Basic Privacy */
+#define FRAME_ALG_HBP 4       /* Hytera Basic Privacy (idx: frame 0-17) */
 
 /* A frame, and how to descramble it */
 struct frame {
@@ -97,6 +98,8 @@ _Static_assert(sizeof(dmrSoftBit) == sizeof(mbe_soft_bit),
 static uint8_t key[DMR_CRYPT_KEY_BYTES]; /* Enhanced Privacy key, queued calls */
 static uint16_t nxdnKey; /* NXDN scrambler key of the queued frames */
 static uint8_t bpIndex;  /* Basic Privacy key index of the queued frames */
+static uint8_t hbpKey[DMR_CRYPT_HBP_MAX_BYTES]; /* Hytera BP key, queued */
+static uint8_t hbpLen;   /* and its length in bytes */
 static unsigned queueHead;
 static unsigned queueCount;
 
@@ -233,6 +236,9 @@ static void decode(struct frame *fr, stream_sample_t *out)
     mbe_process_result result;
     char ambeD[49];
 
+    /* The 49 bit path (YSF) reads the error counts and does not set them */
+    memset(&result, 0, sizeof(result));
+
 #ifdef __ZEPHYR__
     uint32_t start = k_cycle_get_32();
 #endif
@@ -267,6 +273,9 @@ static void decode(struct frame *fr, stream_sample_t *out)
                 break;
             case FRAME_ALG_BP:
                 dmrCrypt_bpFrame(bpIndex, ambeD);
+                break;
+            case FRAME_ALG_HBP:
+                dmrCrypt_hbpFrame(hbpKey, hbpLen, fr->idx, true, ambeD);
                 break;
             default:
                 break;
@@ -773,20 +782,12 @@ static struct frame *tailFrame(void)
 
 #ifdef CONFIG_DSTAR
 /*
- * D-STAR's 72 voice bits to AMBE 3600x2400's rows (as DSD reads them):
- * voice bit k is row dW[k], place dX[k]
+ * D-STAR's 72 voice bits to AMBE 3600x2400's rows (DstarVoice.h, checked
+ * against MMDVMHost's FEC): voice bit k is row dW[k], place dX[k]
  */
-static const uint8_t dW[72] = {
-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 2, 1, 1, 0, 0, 3, 2,
-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 2, 1, 1, 0, 0, 3, 2,
-    0, 0, 3, 2, 1, 1, 0, 0, 1, 1, 0, 0, 3, 2, 1, 1, 3, 3, 2, 1, 0, 0, 3, 3
-};
-static const uint8_t dX[72] = {
-    10, 22, 11, 9,  10, 22, 11, 23, 8,  20, 9,  21, 10, 8,  9,  21, 8,  6,
-    7,  19, 8,  20, 9,  7,  6,  18, 7,  5,  6,  18, 7,  19, 4,  16, 5,  17,
-    6,  4,  5,  17, 4,  2,  3,  15, 4,  16, 5,  3,  2,  14, 3,  1,  2,  14,
-    3,  15, 0,  12, 1,  13, 2,  0,  1,  13, 0,  12, 10, 11, 0,  12, 1,  13
-};
+#include "protocols/DSTAR/DstarVoice.h"
+#define dW dstarVoice_w
+#define dX dstarVoice_x
 
 void dmrSpeech_dstar(const uint8_t *bits)
 {
@@ -808,13 +809,11 @@ void dmrSpeech_dstar(const uint8_t *bits)
 
 void dmrSpeech_dstarPack(const char fr[4][24], uint8_t bytes[9])
 {
-    /* As received above, the other way: voice bit k from row dW[k], place
-     * dX[k]; sent each byte's lowest bit first */
-    memset(bytes, 0, 9);
-    for (unsigned k = 0; k < 72; k++)
-        if (fr[dW[k]][dX[k]] & 1)
-            bytes[k / 8] |= (uint8_t)(1u << (k % 8));
+    /* As received above, the other way; each byte's lowest bit first */
+    dstarVoice_pack(fr, bytes);
 }
+#undef dW
+#undef dX
 #endif
 
 #ifdef CONFIG_YSF
@@ -875,6 +874,31 @@ void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
     bpIndex = keyIndex;
     for (int i = 0; i < DMR_VOICE_FRAMES; i++)
         push(frames[i], FRAME_ALG_BP, 0, 0);
+    pthread_mutex_unlock(&queueMutex);
+}
+
+void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
+                        const uint8_t *soft, const uint8_t *hKey,
+                        uint8_t keyLen, uint8_t pos)
+{
+    if (!running || !follow(slot))
+        return;
+
+    /* An unusable key passes the burst through unmodified */
+    if (hKey == NULL || !dmrCrypt_hbpKeyLen(keyLen)) {
+        dmrSpeech_burst(slot, bits, soft);
+        return;
+    }
+
+    dmrAmbeSoftFrame frames[DMR_VOICE_FRAMES];
+    dmrVoice_softFrames(bits, soft, frames);
+
+    pthread_mutex_lock(&queueMutex);
+    memcpy(hbpKey, hKey, keyLen);
+    hbpLen = keyLen;
+    for (int i = 0; i < DMR_VOICE_FRAMES; i++)
+        push(frames[i], FRAME_ALG_HBP, (uint8_t)(pos * DMR_VOICE_FRAMES + i),
+             0);
     pthread_mutex_unlock(&queueMutex);
 }
 
@@ -996,6 +1020,18 @@ void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
     (void)bits;
     (void)soft;
     (void)keyIndex;
+}
+
+void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
+                        const uint8_t *soft, const uint8_t *hKey,
+                        uint8_t keyLen, uint8_t pos)
+{
+    (void)slot;
+    (void)bits;
+    (void)soft;
+    (void)hKey;
+    (void)keyLen;
+    (void)pos;
 }
 
 void dmrSpeech_setMode(uint8_t mode)

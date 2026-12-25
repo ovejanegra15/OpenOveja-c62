@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -7,6 +7,7 @@
 #ifndef OPENRTX_DMR_MOD_H
 #define OPENRTX_DMR_MOD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -26,6 +27,7 @@ extern "C" {
 #define DMR_MOD_SPS 10
 #define DMR_MOD_PERIOD_SYMBOLS 288 /* 60 ms */
 #define DMR_MOD_PERIOD_SAMPLES (DMR_MOD_PERIOD_SYMBOLS * DMR_MOD_SPS)
+#define DMR_MOD_SLOT_SYMBOLS 144 /* 30 ms: a timeslot */
 #define DMR_MOD_TAPS 81
 
 struct dmrMod {
@@ -33,7 +35,18 @@ struct dmrMod {
     float gain;     /**< Sample value of a +3 symbol, sustained */
     int8_t hist[8]; /**< Last symbols of the previous period */
     uint32_t prbs;  /**< Filler generator */
+    bool pulsed;    /**< Filler is silence: the carrier is keyed off then */
 };
+
+/**
+ * Pulsed transmit (C62_DMR_TX_PULSED): the filler after the burst is zero
+ * symbols, not pseudo-random ones, for a transmitter that is switched off
+ * there (DmrPulse.h). The burst is the same.
+ */
+static inline void dmrMod_setPulsed(struct dmrMod *m, bool pulsed)
+{
+    m->pulsed = pulsed;
+}
 
 /**
  * Initialise.

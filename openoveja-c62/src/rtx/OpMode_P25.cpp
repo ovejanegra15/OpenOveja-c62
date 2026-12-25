@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -46,6 +46,9 @@
 #include "protocols/M17/DSP.hpp"
 #include "protocols/P25/P25Mod.h"
 #include "protocols/P25/P25Tx.h"
+#include "protocols/P25/P25Crypt.h"
+#include "core/aes.h"
+#include "core/keyring.h"
 #include "rtx/OpMode_DMR.hpp"
 #ifdef CONFIG_ROGER_BEEP
 #include "core/roger_beep.h"
@@ -722,9 +725,15 @@ static void roamInit(uint32_t home)
 #endif
 #define TX_FINISH_MAX_MS 3000
 /* Outer deviation 1800 Hz (C4FM: +-600 and +-1800 Hz), as M17's 2400 Hz is
- * reached (OpMode_DMR.cpp), scaled */
+ * reached (OpMode_DMR.cpp), scaled. The samples are 1500 Hz's: the filter's
+ * peaks go over twice the outer level and clipped at 1800; the BK4819's TX
+ * deviation makes up for it (C62_P25_TX_REG40, radio_C62.cpp) */
 #define M17_RRC_GAIN 23000.0f
+#ifdef PLATFORM_C62
+#define P25_OVER_M17 (1500.0f / 2400.0f)
+#else
 #define P25_OVER_M17 (1800.0f / 2400.0f)
+#endif
 
 /* DMR's transmit buffer (OpMode_DMR.cpp): two periods of 60 ms fit */
 extern int16_t dmrTxBuffer[2 * DMR_MOD_PERIOD_SAMPLES];
@@ -736,16 +745,26 @@ static struct p25Mod txMod;
 static uint8_t txSym[P25_MOD_PERIOD_SYMBOLS + P25_FRAME_MAX];
 static unsigned txFill;
 static uint8_t txVoice[P25_LDU_VOICE][P25_IMBE_BITS];
+/* Speech from the encoder waiting for its LDU (P25Tx.h) */
+static struct p25TxSpeech txSpeech;
+static uint8_t txOne[P25_IMBE_BITS];
 static uint8_t txLc[9];
 static uint16_t txNac;
 static uint16_t txTg;     /* Talkgroup called, read at key up */
 static uint32_t txSrc;    /* This radio's ID, read at key up */
 static struct p25TxCrypt txCrypt;
+static bool txEnc;             /* AES-256 encrypting this call */
+static uint8_t txAesKey[32];
+static size_t txAesKeyBytes;
+static uint64_t txMiVoice;     /* The current superframe's MI */
+static uint8_t txKs[P25_CRYPT_OCTETS];
 static unsigned txLdus;   /* LDUs built in this call */
 static unsigned txSilent; /* Voice frames sent with silence */
+static bool txPreamble;   /* The key-up preamble built */
 static bool txHeader;     /* The HDU built */
 static bool txFinishing;  /* Let go: the rest of the speech going out */
 static bool txDone;       /* The terminator built */
+static bool txTdu;        /* And the simple terminator after it */
 static long long txFinishStart;
 static long long txStart;
 static pathId txPath = -1;
@@ -760,8 +779,12 @@ static bool txByPtt; /* Keyed with PTT, not VOX */
 static bool txKeyed(const rtxStatus_t *rtx)
 {
     /* Transmit Off, or the TX timeout run out */
-    if (rtx_txBlocked(rtx->opStatus == TX))
+    if (rtx_txBlocked(rtx->opStatus == TX)) {
+#ifdef CONFIG_VOX
+        dmrTxVoxBlocked();
+#endif
         return false;
+    }
     bool ptt = platform_getPttStatus();
     bool vox = false;
 #ifdef CONFIG_VOX
@@ -817,12 +840,44 @@ static bool txBegin(const rtxStatus_t *rtx)
     p25Tx_lcGroup(txTg, txSrc, 0, txLc);
     memset(&txCrypt, 0, sizeof(txCrypt));
     txCrypt.algId = P25_ALG_CLEAR;
+    txEnc = false;
+#ifdef CONFIG_CHLIST
+    /* A channel with an AES-256 key (KEY(P25, AES256, keyId, 64 hex)):
+     * encrypt this transmission with it, from a fresh random MI */
+    {
+        int ch = state_listChannel(OPMODE_P25);
+        size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
+        uint8_t alg, keyId, key[32];
+        if (chlist_channelKey(ci, KEYRING_PROTO_P25, &alg, &keyId, key)
+            && alg == KEYRING_ALG_AES256) {
+            txEnc = true;
+            memcpy(txAesKey, key, sizeof(txAesKey));
+            txAesKeyBytes = AES_256_KEY_BYTES;
+#ifdef __ZEPHYR__
+            txMiVoice = ((uint64_t)k_cycle_get_32() << 32)
+                        ^ ((uint64_t)getTick() << 8) ^ k_cycle_get_32();
+#else
+            txMiVoice = (uint64_t)getTick() * 2654435761u;
+#endif
+            if (txMiVoice == 0)
+                txMiVoice = 1;
+            txCrypt.algId = P25_ALG_AES256;
+            txCrypt.keyId = keyId;
+            for (int i = 0; i < 8; i++)
+                txCrypt.mi[i] = (uint8_t)(txMiVoice >> (56 - 8 * i));
+            txCrypt.mi[8] = 0;
+        }
+    }
+#endif
     txFill = 0;
     txLdus = 0;
     txSilent = 0;
+    p25TxSpeech_reset(&txSpeech);
+    txPreamble = false;
     txHeader = false;
     txFinishing = false;
     txDone = false;
+    txTdu = false;
     txStart = getTick();
 
     memset(dmrTxBuffer, 0, sizeof(dmrTxBuffer));
@@ -839,6 +894,8 @@ static bool txBegin(const rtxStatus_t *rtx)
     txIdle = outputStream_getIdleBuffer(txStream);
     PLOG("p25 tx on %s: TG %u from %u, NAC %03x, %s", mhz(rtx->txFrequency),
          (unsigned)txTg, (unsigned)txSrc, txNac, voice ? "speech" : "silence");
+    if (txEnc)
+        PLOG("p25 tx encrypted: AES-256, key ID %u", (unsigned)txCrypt.keyId);
     return true;
 }
 
@@ -856,9 +913,9 @@ static void txEnd(void)
     uint32_t frames, underruns, encodeUs;
     dmrTxVoice_stats(&frames, &underruns, &encodeUs);
     PLOG("p25 tx off: %u LDUs, %lu ms; speech %lu frames, %u voice frames "
-         "silent, encode up to %lu us",
+         "silent, %u LDUs short, encode up to %lu us",
          txLdus, (unsigned long)(getTick() - txStart), (unsigned long)frames,
-         txSilent, (unsigned long)encodeUs);
+         txSilent, (unsigned)txSpeech.shortLdus, (unsigned long)encodeUs);
 }
 
 /**
@@ -885,22 +942,52 @@ static bool txNextFrame(const rtxStatus_t *rtx)
 
     uint8_t *out = &txSym[txFill];
     unsigned n;
-    if (!txHeader) {
+    if (!txPreamble) {
+        /* While the transmitter settles: the HDU was lost at key-up in one
+         * of two calls recorded with an SDR (2026-12-14) */
+        n = p25Tx_preamble(P25_TX_PREAMBLE_SYMBOLS, out);
+        txPreamble = true;
+    } else if (!txHeader) {
         n = p25Tx_hdu(txNac, txTg, 0, &txCrypt, out);
         txHeader = true;
     } else if (txDone) {
-        return false;
+        if (txTdu)
+            return false;
+        /* The simple terminator too, as OP25's and MMDVMHost's transmitters
+         * end: a receiver that missed the TDULC still ends the call */
+        n = p25Tx_tdu(txNac, out);
+        txTdu = true;
     } else if (txLdus % 2 == 0 && txFinishing
-               && (dmrTxVoice_drained()
+               && ((dmrTxVoice_drained() && txSpeech.count == 0)
                    || (getTick() - txFinishStart > TX_FINISH_MAX_MS))) {
         /* A superframe ended and nothing more to say */
         n = p25Tx_tdulc(txNac, txLc, out);
         txDone = true;
     } else {
-        for (unsigned j = 0; j < P25_LDU_VOICE; j++) {
-            if (!dmrTxVoice_imbe(txVoice[j])) {
-                p25Tx_silence(txVoice[j]);
-                txSilent++;
+        /* The speech encoded by now, then this LDU's frames from it: a
+         * short LDU pads in front and keeps a few back (P25Tx.h) */
+        while (!p25TxSpeech_full(&txSpeech) && dmrTxVoice_imbe(txOne))
+            p25TxSpeech_push(&txSpeech, txOne);
+        bool last = txFinishing && dmrTxVoice_drained();
+        txSilent += P25_LDU_VOICE - p25TxSpeech_ldu(&txSpeech, last, txVoice);
+        if (txEnc) {
+            if (txLdus % 2 == 0) {
+                /* A new superframe: step the MI (not on the first), make its
+                 * keystream, encrypt LDU1's frames 0..8 */
+                if (txLdus != 0)
+                    txMiVoice = p25Crypt_nextMi(txMiVoice);
+                p25Crypt_keystream(txAesKey, txAesKeyBytes, txMiVoice, txKs);
+                for (unsigned j = 0; j < P25_LDU_VOICE; j++)
+                    p25Crypt_applyFrame(txKs, j, txVoice[j]);
+            } else {
+                /* LDU2: encrypt frames 9..17, and carry the next
+                 * superframe's MI in the ESS for the receiver */
+                for (unsigned j = 0; j < P25_LDU_VOICE; j++)
+                    p25Crypt_applyFrame(txKs, P25_LDU_VOICE + j, txVoice[j]);
+                uint64_t miNext = p25Crypt_nextMi(txMiVoice);
+                for (int i = 0; i < 8; i++)
+                    txCrypt.mi[i] = (uint8_t)(miNext >> (56 - 8 * i));
+                txCrypt.mi[8] = 0;
             }
         }
         n = (txLdus % 2 == 0) ? p25Tx_ldu1(txNac, txLc, txVoice, out) :
@@ -1037,6 +1124,15 @@ void OpMode_P25::enable()
 void OpMode_P25::disable()
 {
     startRx = false;
+    startTx = false;
+#ifdef CONFIG_P25_TX
+    /* The mode changed while transmitting: let the audio path go, or no
+     * mode could transmit again */
+    if (txStream >= 0 || txPath >= 0) {
+        txEnd();
+        platform_ledOff(RED);
+    }
+#endif
 #ifdef __ZEPHYR__
     if (rxPrioRaised) {
         k_thread_priority_set(k_current_get(), rxPrio);

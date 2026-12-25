@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -394,9 +394,16 @@ void dmrDemod_reset(struct dmrDemod *d)
     dmrDemodBurstFn fn = d->onBurst;
     void *user = d->user;
     bool inverted = d->inverted;
+    uint8_t slotOnly = d->slotOnly;
 
     dmrDemod_init(d, fn, user);
     d->inverted = inverted;
+    d->slotOnly = slotOnly;
+}
+
+void dmrDemod_setSlotOnly(struct dmrDemod *d, uint8_t slot)
+{
+    d->slotOnly = slot;
 }
 
 void dmrDemod_setInverted(struct dmrDemod *d, bool inverted)
@@ -436,6 +443,9 @@ static void search(struct dmrDemod *d, uint32_t cur)
     for (int f = 0; f < 4; f++) {
         if (dev <= 0)
             break;
+        /* Direct mode: a call sent in both slots locks to the wanted one */
+        if ((f == 2 && d->slotOnly == 2) || (f == 3 && d->slotOnly == 1))
+            continue;
         float suy = 0;
         for (int j = 0; j < SYNC_SYMBOLS; j++)
             suy += (float)syncSymbol[f][j] * y[j];

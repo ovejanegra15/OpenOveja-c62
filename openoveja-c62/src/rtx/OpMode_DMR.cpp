@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -23,8 +23,16 @@
 #endif
 #ifdef CONFIG_DMR_TX
 #include "protocols/DMR/DmrMod.h"
+#ifdef CONFIG_DMR_TX_PULSED
+#include "interfaces/tx_pulse.h"
+#include "protocols/DMR/DmrPulse.h"
+#endif
 #include "protocols/DMR/DmrTx.h"
 #include "protocols/DMR/DmrTxVoice.h"
+#ifdef CONFIG_DMR_TX_VOICE
+#include <mbelib-neo/mbelib.h>
+#include "protocols/DMR/DmrVoice.h"
+#endif
 #include "protocols/M17/DSP.hpp"
 #include "core/audio_path.h"
 #include "core/audio_stream.h"
@@ -49,6 +57,9 @@
 #endif
 #endif
 #include "rtx/OpMode_DMR.hpp"
+#ifdef CONFIG_FAST_COPY
+#include "core/fast_copy.h"
+#endif
 #ifdef CONFIG_TETRA_LOG
 #include "protocols/TETRA/TetraLog.h"
 #endif
@@ -95,9 +106,21 @@ static struct dmrLink receiver;
  * (DmrTxVoice.h), or silence without C62_DMR_VOICE or while the encoder is
  * behind; the headers give it 180 ms to get ahead. A talk permit tone plays
  * in the speaker before a call keyed with PTT.
- * The carrier stays on for the whole call, on any frequency the radio tunes:
+ * The carrier stays on for the whole call (the modulator fills the half of
+ * each 60 ms period after the burst), or with C62_DMR_TX_PULSED is keyed on
+ * only for the burst, as a DMR radio's own timeslot (DmrPulse.h,
+ * tx_pulse.h), on any frequency the radio tunes:
  * staying within your licence is up to you.
  */
+#ifdef CONFIG_DMR_TX_PULSED
+#ifndef C62_DMR_TX_PULSE_OFFSET_US
+#define C62_DMR_TX_PULSE_OFFSET_US 0
+#endif
+#ifndef C62_DMR_TX_PULSE_GUARD_US
+#define C62_DMR_TX_PULSE_GUARD_US 1000
+#endif
+static struct dmrPulseTimes txPulseTimes;
+#endif
 #define TX_HEADERS 3
 #define TX_TERMINATORS 2
 /* Longest wait, once let go, for the rest of the speech and the roger beep */
@@ -120,6 +143,7 @@ static struct dmrTxCall txCall;
 static unsigned txSeq;   /* Bursts sent in this call */
 static unsigned txLeft;  /* Terminators still to send, once ending */
 static bool txEnding;
+static uint8_t txSlots;  /* dmrTx_slot(): 0 simplex, 1 or 2 */
 static uint8_t txCc;     /* Colour code of this call */
 static bool txFinishing; /* Let go: the rest of the speech going out */
 static long long txFinishStart;
@@ -128,6 +152,10 @@ static bool txEncrypted; /* Encrypted (Enhanced Privacy) */
 static uint8_t txKey[DMR_CRYPT_KEY_BYTES];
 static uint8_t txKeyId;
 static uint8_t txBp; /* Basic Privacy key index, 0 for none */
+static uint8_t txHbp[DMR_CRYPT_HBP_MAX_BYTES]; /* Hytera Basic Privacy key */
+static uint8_t txHbpLen; /* its bytes (5, 16 or 32), 0 for none */
+static bool txAes;   /* AES-256 (channel list KEY(DMR, AES256, ...)) */
+static uint8_t txAesKey[DMR_CRYPT_AES_KEY_BYTES];
 static uint32_t txMi;      /* This superframe's MI */
 #ifdef CONFIG_VOX
 static bool voxKeyed;      /* VOX has the transmitter keyed */
@@ -148,6 +176,10 @@ static pathId txPath = -1;
 static streamId txStream = -1;
 static stream_sample_t *txIdle;
 static void txEnd(void);
+#ifdef CONFIG_DMR_TX_VOICE
+static struct dmrTxSpeech txSpeech; /* Frames in hand (DmrTx.h) */
+static uint8_t txSilent[DMR_TX_AMBE_BITS]; /* The silence frame, as bits */
+#endif
 #endif
 
 #ifdef __ZEPHYR__
@@ -225,38 +257,81 @@ static void logCall(const struct dmrEvent *ev)
 }
 
 /**
- * The Enhanced Privacy key of the channel in use: the channel list's DMR
- * channel of this name and frequency, if it has one (a VFO has no name, and
- * no key).
+ * The Enhanced Privacy key of the channel in use, if it is one of the channel
+ * list with a key (a VFO has none).
  *
- * @param hz: the channel's frequency.
  * @param key: destination, 5 bytes.
  * @param keyId: destination.
  * @return true if the channel has a key.
  */
-static bool channelKey(uint32_t hz, uint8_t key[DMR_CRYPT_KEY_BYTES],
-                       uint8_t *keyId)
+static bool channelKey(uint8_t key[DMR_CRYPT_KEY_BYTES], uint8_t *keyId)
 {
 #ifdef CONFIG_CHLIST
-    if (state.channel.name[0] == '\0')
-        return false;
-    for (size_t i = 0; i < chlist_channelCount(); i++) {
-        struct chlistChannel c;
-        if (chlist_channel(i, &c) && c.mode == OPMODE_DMR && c.rxHz == hz
-            && strncmp(c.name, state.channel.name, sizeof(state.channel.name))
-                   == 0)
-            return chlist_dmrKey(i, key, keyId);
-    }
+    int ch = state_listChannel(OPMODE_DMR);
+    return ch >= 0 && chlist_dmrKey((size_t)ch, key, keyId);
 #else
-    (void)hz;
     (void)key;
     (void)keyId;
-#endif
     return false;
+#endif
+}
+
+/*
+ * The channel's Basic Privacy key index, or 0 if it has none.
+ *
+ * Unlike Enhanced Privacy (RC4/AES), Basic Privacy is not signalled
+ * reliably over the air: some base stations set no privacy flag in the LC
+ * options or the EMB at all, so there is nothing to "detect". A real radio
+ * descrambles every voice burst on the channel with the key programmed on
+ * it. This returns that key so the voice handler can do the same.
+ */
+static uint8_t channelBpKey(void)
+{
+#ifdef CONFIG_CHLIST
+    int ch = state_listChannel(OPMODE_DMR);
+    /* The VFO too: a key without a channel is for everything */
+    const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
+    if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP)
+        return e->key[0];
+#endif
+    return 0;
+}
+
+/**
+ * The channel's Hytera Basic Privacy key (KEY(DMR, HBP, ...)).
+ *
+ * @param key: destination, DMR_CRYPT_HBP_MAX_BYTES.
+ * @return its length in bytes (5, 16 or 32), 0 if the channel has none.
+ */
+static uint8_t channelHbpKey(uint8_t key[DMR_CRYPT_HBP_MAX_BYTES])
+{
+#ifdef CONFIG_CHLIST
+    int ch = state_listChannel(OPMODE_DMR);
+    /* The VFO too: a key without a channel is for everything */
+    const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
+    if (e != NULL && e->alg == KEYRING_ALG_HYTERA_BP
+        && dmrCrypt_hbpKeyLen(e->keyLen)) {
+        memcpy(key, e->key, e->keyLen);
+        return e->keyLen;
+    }
+#else
+    (void)key;
+#endif
+    return 0;
 }
 
 /* The frequency received, for channelKey() from the receiver's events */
 static uint32_t rxHz;
+
+#ifdef CONFIG_FAST_COPY
+/* Each burst to fast copy's colour code reading too (core/fast_copy_cc.h),
+ * then to the link layer */
+static void fastCopyBurst(void *link, const struct dmrBurst *b)
+{
+    fastCopy_dmrBurst(rxHz, b);
+    dmrLink_burst(link, b);
+}
+#endif
 
 /* An encrypted call's privacy logged, for each timeslot (index 0 to 2) */
 static bool privacyLogged[3];
@@ -355,6 +430,32 @@ static void onEvent(void *user, const struct dmrEvent *ev)
         case DMR_EV_VOICE: {
             if (!wanted)
                 break;
+            /* A call with a PI header and a known MI is Enhanced Privacy
+             * (RC4/AES); Basic Privacy never carries one. */
+            bool enhanced = ev->u.voice.miKnown;
+            /* Hytera Basic Privacy: only a call of Hytera's feature set
+             * (FID 0x68) flagged private, with no PI header, as DSD-FME
+             * decides it; any other call on the channel plays as it is */
+            uint8_t hbp[DMR_CRYPT_HBP_MAX_BYTES];
+            uint8_t hbpLen = channelHbpKey(hbp);
+            if (hbpLen != 0 && !enhanced && ev->u.voice.encrypted
+                && ev->u.voice.fid == DMR_CRYPT_HBP_FID) {
+                logPrivacy(ev, true);
+                dmrSpeech_burstHbp(ev->u.voice.slot, ev->u.voice.bits,
+                                   ev->u.voice.soft, hbp, hbpLen,
+                                   ev->u.voice.pos);
+                break;
+            }
+            uint8_t bpIndex = channelBpKey();
+            if (bpIndex != 0 && !enhanced) {
+                /* The channel has a Basic Privacy key: descramble every
+                 * voice burst with it, whether or not the over-the-air
+                 * privacy flag was seen (this base station sends none). */
+                logPrivacy(ev, true);
+                dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
+                                  ev->u.voice.soft, bpIndex);
+                break;
+            }
             if (!ev->u.voice.encrypted) {
                 dmrSpeech_burst(ev->u.voice.slot, ev->u.voice.bits,
                                 ev->u.voice.soft);
@@ -362,30 +463,16 @@ static void onEvent(void *user, const struct dmrEvent *ev)
             }
             /* Privacy scrambles the speech: played only decrypted, with
              * the channel's key, for Enhanced Privacy (RC4) from its PI
-             * header */
+             * header. A call flagged private with no PI header and no
+             * channel BP key stays silent (unknown scrambler). */
             uint8_t key[DMR_CRYPT_KEY_BYTES], keyId;
-            bool keyed = channelKey(rxHz, key, &keyId);
+            bool keyed = channelKey(key, &keyId);
             logPrivacy(ev, keyed);
             if (ev->u.voice.miKnown && (ev->u.voice.alg & 0x07) == 0x01
                 && keyed) {
                 dmrSpeech_burstCrypt(ev->u.voice.slot, ev->u.voice.bits,
                                      ev->u.voice.soft, key, ev->u.voice.mi,
                                      ev->u.voice.pos);
-            } else if (!ev->u.voice.miKnown) {
-                /* Privacy flagged but no PI header: not RC4/AES Enhanced
-                 * Privacy (those send a PI header), so Basic Privacy (a
-                 * scrambler). Descramble with the channel's DMR key, else the keyring's (id 0:
-                 * Basic Privacy has no key ID over the air). FID is Motorola
-                 * (0x10), as an R7 sends on simplex, but not required. An absent key leaves the call silent */
-#ifdef CONFIG_CHLIST
-                int ch = chlist_find(state.channel.name,
-                                     sizeof(state.channel.name), OPMODE_DMR);
-                const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR,
-                                                            0, ch);
-                if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP)
-                    dmrSpeech_burstBp(ev->u.voice.slot, ev->u.voice.bits,
-                                      ev->u.voice.soft, e->key[0]);
-#endif
             }
             break;
         }
@@ -437,6 +524,9 @@ void OpMode_DMR::enable()
 
     if (!initialised) {
         dmrLink_init(&receiver, onEvent, NULL);
+#ifdef CONFIG_FAST_COPY
+        receiver.demod.onBurst = fastCopyBurst;
+#endif
 #if defined(CONFIG_CHLIST) && defined(PLATFORM_C62)
         keyring_loadText(c62KeysText);
 #endif
@@ -573,8 +663,12 @@ static bool voxUpdate(const rtxStatus_t *rtx, bool busy)
 static bool txKeyed(const rtxStatus_t *rtx)
 {
     /* Transmit Off, or the TX timeout run out */
-    if (rtx_txBlocked(rtx->opStatus == TX))
+    if (rtx_txBlocked(rtx->opStatus == TX)) {
+#ifdef CONFIG_VOX
+        dmrTxVoxBlocked();
+#endif
         return false;
+    }
     bool ptt = platform_getPttStatus();
     bool vox = false;
 #ifdef CONFIG_VOX
@@ -589,6 +683,14 @@ static bool txKeyed(const rtxStatus_t *rtx)
 bool dmrTxVox(const rtxStatus_t *rtx, bool busy)
 {
     return voxUpdate(rtx, busy);
+}
+
+void dmrTxVoxBlocked(void)
+{
+    if (voxKeyed) {
+        voxKeyed = false;
+        voxWaitQuiet = true;
+    }
 }
 
 void dmrTxVoxOff(void)
@@ -624,6 +726,100 @@ void dmrTxTalkPermit(uint8_t style)
 }
 #endif
 
+#ifdef CONFIG_DMR_TX_VOICE
+/** DMR's silence frame as the 49 bits the encoder works on */
+static void txSilentInit(void)
+{
+    static uint8_t speech[216], burst[264];
+    static dmrAmbeFrame frames[DMR_VOICE_FRAMES];
+
+    dmrTx_silence(speech);
+    memcpy(&burst[0], &speech[0], 108);
+    memset(&burst[108], 0, 48);
+    memcpy(&burst[156], &speech[108], 108);
+    dmrVoice_frames(burst, frames);
+    char d[DMR_TX_AMBE_BITS];
+    mbe_decodeAmbe3600x2450Frame(frames[0], d, NULL);
+    for (unsigned i = 0; i < DMR_TX_AMBE_BITS; i++)
+        txSilent[i] = (uint8_t)(d[i] & 1);
+}
+
+/**
+ * Move the encoder's frames to ours: a burst and the margin, no more (what
+ * is left stays queued and the delay stays short; asking for more than
+ * the encoder has made would also count as a late take)
+ */
+static void txSpeechFill(void)
+{
+    uint8_t f[DMR_TX_AMBE_BITS];
+    uint32_t frames, before, after, encodeUs;
+
+    while (txSpeech.count < DMR_TX_BURST_FRAMES + DMR_TX_SPEECH_MARGIN) {
+        dmrTxVoice_stats(&frames, &before, &encodeUs);
+        if (!dmrTxVoice_ambe49(f, 1))
+            break;
+        /* The encoder was late and a stand-in came: not speech, and not
+         * kept: the next burst is padded here, with the margin kept */
+        dmrTxVoice_stats(&frames, &after, &encodeUs);
+        if (after != before)
+            break;
+        dmrTxSpeech_push(&txSpeech, f);
+    }
+}
+
+/** The speech all sent: the encoder's and ours */
+static bool txSpeechDrained(void)
+{
+    return dmrTxVoice_drained() && txSpeech.count == 0;
+}
+
+/**
+ * The speech of burst n of a superframe, encrypted if the call is.
+ * Frames in hand go out three at a time with a margin kept (DmrTx.h).
+ */
+static void txSpeechBurst(uint8_t *speech, unsigned pos)
+{
+    static uint8_t frames[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS];
+    static dmrAmbeFrame coded[DMR_VOICE_FRAMES];
+    char bits[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS];
+    uint8_t aesStream[DMR_CRYPT_AES_STREAM];
+
+    txSpeechFill();
+    unsigned used = dmrTxSpeech_burst(&txSpeech, dmrTxVoice_drained(),
+                                      txSilent, frames);
+    /* A clear burst without speech is DMR's silence burst, as it was */
+    if (used == 0 && !txEncrypted && !txAes && txBp == 0 && txHbpLen == 0) {
+        dmrTx_silence(speech);
+        return;
+    }
+    for (unsigned i = 0; i < DMR_TX_BURST_FRAMES; i++)
+        for (unsigned k = 0; k < DMR_TX_AMBE_BITS; k++)
+            bits[i][k] = (char)frames[i][k];
+    if (txAes)
+        dmrCrypt_aesKeystream(txAesKey, txMi, aesStream);
+    for (unsigned i = 0; i < DMR_TX_BURST_FRAMES; i++) {
+        if (txAes)
+            dmrCrypt_aesFrame(aesStream, pos * DMR_TX_BURST_FRAMES + i,
+                              bits[i]);
+        else if (txEncrypted)
+            dmrCrypt_frame(txKey, txMi, pos * DMR_TX_BURST_FRAMES + i,
+                           bits[i]);
+        else if (txBp != 0)
+            dmrCrypt_bpFrame(txBp, bits[i]);
+        else if (txHbpLen != 0)
+            dmrCrypt_hbpFrame(txHbp, txHbpLen, pos * DMR_TX_BURST_FRAMES + i,
+                              false, bits[i]);
+        mbe_encodeAmbe3600x2450Frame(bits[i], coded[i]);
+    }
+    dmrVoice_pack(coded, speech);
+}
+#else
+static bool txSpeechDrained(void)
+{
+    return dmrTxVoice_drained();
+}
+#endif
+
 /** Start a call: the transmitter on, the modulator's output stream open */
 static bool txBegin(const rtxStatus_t *rtx)
 {
@@ -636,27 +832,55 @@ static bool txBegin(const rtxStatus_t *rtx)
     outer = -outer;
 #endif
     dmrMod_init(&txMod, outer);
+#ifdef CONFIG_DMR_TX_PULSED
+    dmrMod_setPulsed(&txMod, true);
+    dmrPulse_times(&txPulseTimes, C62_DMR_TX_PULSE_OFFSET_US,
+                   C62_DMR_TX_PULSE_GUARD_US);
+#endif
 
     txCall.group = true;
     txCall.dst = dmrTx_talkgroup(state.settings.dmrTxTg);
     txCall.src = dmrTx_radioId(state.settings.dmrTxId);
     txCc = dmrTx_colourCode(state.settings.dmrTxCc);
+    txSlots = dmrTx_slot(state.settings.dmrTxSlot ? 2 : 1);
+    txCall.slot = txSlots;
     /* A channel with a key: encrypted, from a new MI, never 0 */
-    txEncrypted = channelKey(rtx->txFrequency, txKey, &txKeyId);
-    /* Else the channel's Basic Privacy key (KEY(DMR, BP, ...)), as received
-     * with: a scrambler, sent with no PI header */
+    txEncrypted = channelKey(txKey, &txKeyId);
+    /* Else an AES-256 key (KEY(DMR, AES256, ...)), or the channel's Basic
+     * Privacy key (KEY(DMR, BP, ...)), as received with: a scrambler, sent
+     * with no PI header */
+    txAes = false;
     txBp = 0;
+    txHbpLen = 0;
     if (!txEncrypted) {
+        int ch = state_listChannel(OPMODE_DMR);
 #ifdef CONFIG_CHLIST
-        int ch = chlist_find(state.channel.name, sizeof(state.channel.name),
-                             OPMODE_DMR);
-        const struct keyringEntry *e = keyring_find(KEYRING_PROTO_DMR, 0, ch);
-        if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP && e->key[0] != 0)
-            txBp = e->key[0];
+        uint8_t alg, kid, akey[32];
+        size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
+        if (chlist_channelKey(ci, KEYRING_PROTO_DMR, &alg, &kid, akey)
+            && alg == KEYRING_ALG_AES256) {
+            txAes = true;
+            memcpy(txAesKey, akey, sizeof(txAesKey));
+            txKeyId = kid;
+        }
 #endif
+        if (!txAes) {
+            const struct keyringEntry *e =
+                keyring_find(KEYRING_PROTO_DMR, 0, ch);
+            if (e != NULL && e->alg == KEYRING_ALG_MOTO_BP && e->key[0] != 0)
+                txBp = e->key[0];
+            /* Hytera Basic Privacy (KEY(DMR, HBP, ...)): the same, with
+             * Hytera's feature set ID in the link control */
+            else if (e != NULL && e->alg == KEYRING_ALG_HYTERA_BP
+                     && dmrCrypt_hbpKeyLen(e->keyLen)) {
+                memcpy(txHbp, e->key, e->keyLen);
+                txHbpLen = e->keyLen;
+            }
+        }
     }
-    txCall.privacy = txEncrypted || (txBp != 0);
-    txCall.basic = !txEncrypted && (txBp != 0);
+    txCall.privacy = txEncrypted || txAes || (txBp != 0) || (txHbpLen != 0);
+    txCall.basic = !txEncrypted && !txAes && (txBp != 0 || txHbpLen != 0);
+    txCall.hytera = !txEncrypted && !txAes && txBp == 0 && txHbpLen != 0;
 #ifdef __ZEPHYR__
     txMi = k_cycle_get_32() ^ ((uint32_t)getTick() << 16);
 #else
@@ -686,7 +910,16 @@ static bool txBegin(const rtxStatus_t *rtx)
 
     memset(txBuffer, 0, sizeof(txBuffer));
     bool voice = dmrTxVoice_start();
+#ifdef CONFIG_DMR_TX_VOICE
+    dmrTxSpeech_reset(&txSpeech);
+    txSilentInit();
+#endif
+    /* The amplifier is on from here: the first burst, the headers, starts
+     * with RF on, and txNext() switches it off after the burst */
     radio_enableTx();
+#ifdef CONFIG_DMR_TX_PULSED
+    txPulse_open();
+#endif
     txPath = audioPath_request(SOURCE_MCU, SINK_RTX, PRIO_TX);
     if (txPath < 0)
         return false;
@@ -695,16 +928,33 @@ static bool txBegin(const rtxStatus_t *rtx)
     if (txStream < 0)
         return false;
     txIdle = outputStream_getIdleBuffer(txStream);
-    DLOG("dmr tx on %lu.%05lu: TG %lu from %lu, CC%u, %s",
+#ifdef CONFIG_DMR_TX_PULSED
+    DLOG("dmr tx pulsed: PA on %ld to off %ld us from the period start "
+         "(offset %ld, guard %lu us), audio latency %ld us",
+         (long)txPulseTimes.onUs, (long)txPulseTimes.offUs,
+         (long)C62_DMR_TX_PULSE_OFFSET_US,
+         (unsigned long)C62_DMR_TX_PULSE_GUARD_US, (long)txPulse_latencyUs());
+#else
+    DLOG("dmr tx continuous: carrier on throughout");
+#endif
+    DLOG("dmr tx on %lu.%05lu: %s, TG %lu from %lu, CC%u, %s",
          (unsigned long)(rtx->txFrequency / 1000000),
          (unsigned long)(rtx->txFrequency % 1000000 / 10),
+         (txSlots == 1) ? "TS1 direct" :
+         (txSlots == 2) ? "TS2 direct" : "simplex",
          (unsigned long)txCall.dst, (unsigned long)txCall.src, txCc,
          voice ? "speech" : "silence");
     if (txEncrypted)
         DLOG("dmr tx encrypted: Enhanced Privacy, key ID %u, MI %08lx", txKeyId,
              (unsigned long)txMi);
+    else if (txAes)
+        DLOG("dmr tx encrypted: AES-256, key ID %u, MI %08lx", txKeyId,
+             (unsigned long)txMi);
     else if (txBp != 0)
-        DLOG("dmr tx scrambled: Basic Privacy, key %u", txBp);
+        DLOG("dmr tx scrambled: Basic Privacy"); /* No key in logs */
+    else if (txHbpLen != 0)
+        DLOG("dmr tx scrambled: Hytera Basic Privacy, %u-bit key",
+             (unsigned)txHbpLen * 8);
     return true;
 }
 
@@ -717,6 +967,27 @@ static void txEnd(void)
         audioPath_release(txPath);
     txStream = -1;
     txPath = -1;
+#ifdef CONFIG_DMR_TX_PULSED
+    /* No switch after this: then the transmitter off for good */
+    txPulse_close();
+    struct dmrPulseStats ps;
+    txPulse_stats(&ps);
+    DLOG("dmr tx pulse: %lu switches (%lu on, %lu off), on %ld..%ld us, off "
+         "%ld..%ld us after the buffer hand-over; %lu late (max %lu us), "
+         "%lu dropped, switch up to %lu us",
+         (unsigned long)ps.switches, (unsigned long)ps.ons,
+         (unsigned long)ps.offs, (long)ps.onMin, (long)ps.onMax,
+         (long)ps.offMin, (long)ps.offMax, (unsigned long)ps.late,
+         (unsigned long)ps.lateMax, (unsigned long)ps.dropped,
+         (unsigned long)ps.durMax);
+#ifdef CONFIG_DMR_TX_RAMP
+    DLOG("dmr tx ramp: %lu bias steps (%lu late), up to %lu us each; "
+         "%u us in %u steps",
+         (unsigned long)ps.biases, (unsigned long)ps.biasLate,
+         (unsigned long)ps.biasDurMax, (unsigned)C62_DMR_TX_RAMP_US,
+         (unsigned)C62_DMR_TX_RAMP_STEPS);
+#endif
+#endif
     radio_disableRtx();
     dmrTxVoice_stop();
 #ifdef __ZEPHYR__
@@ -730,9 +1001,16 @@ static void txEnd(void)
     dmrTxVoice_micLevel(&micPeak, &micRms, &micGain);
     DLOG("dmr tx off: %u bursts, %lu ms, gap up to %lu ms", txSeq,
          (unsigned long)(getTick() - txStart), (unsigned long)txGapMax);
+#ifdef CONFIG_DMR_TX_VOICE
+    DLOG("dmr tx speech: %lu frames, %u bursts short (%u frames silent), "
+         "%lu late takes, encode up to %lu us",
+         (unsigned long)frames, txSpeech.shortBursts, txSpeech.silentFrames,
+         (unsigned long)underruns, (unsigned long)encodeUs);
+#else
     DLOG("dmr tx speech: %lu frames, %lu bursts silent, encode up to %lu us",
          (unsigned long)frames, (unsigned long)underruns,
          (unsigned long)encodeUs);
+#endif
     DLOG("dmr tx mic: peak %lu, rms %lu, gain x%lu", (unsigned long)micPeak,
          (unsigned long)micRms, (unsigned long)micGain);
 }
@@ -745,6 +1023,7 @@ static void txEnd(void)
 static bool txNext(const rtxStatus_t *rtx)
 {
     uint8_t bits[DMR_BURST_BITS];
+    txCall.slot = txSlots;
 
     /* Let go (or VOX quiet): the speech said by then and the roger beep go
      * out, then the call ends at the end of a superframe */
@@ -764,23 +1043,29 @@ static bool txNext(const rtxStatus_t *rtx)
 
     if (txSeq < TX_HEADERS) {
         /* Encrypted: the last header is the PI header, with the MI */
-        if (txEncrypted && txSeq == TX_HEADERS - 1)
-            dmrTx_piBurst(bits, txCc, DMR_CRYPT_ALG_RC4, txKeyId, txMi,
-                          txCall.dst);
+        if ((txEncrypted || txAes) && txSeq == TX_HEADERS - 1)
+            dmrTx_piBurst(bits, txCc,
+                          txAes ? DMR_CRYPT_ALG_AES256 : DMR_CRYPT_ALG_RC4,
+                          txKeyId, txMi, txCall.dst, txSlots);
         else
             dmrTx_lcBurst(bits, txCc, DMR_DT_VOICE_LC_HEADER, &txCall);
     } else if (!txEnding) {
         static uint8_t speech[216];
         unsigned n = (txSeq - TX_HEADERS) % 6;
         /* Each superframe after the first: the next MI */
-        if (txEncrypted && n == 0 && txSeq != TX_HEADERS)
-            txMi = dmrCrypt_nextMi(txMi);
-        if (!dmrTxVoice_burst(speech, txEncrypted ? txKey : NULL, txMi, n,
-                              txBp))
+        if ((txEncrypted || txAes) && n == 0 && txSeq != TX_HEADERS)
+            txMi = txAes ? dmrCrypt_aesNextMi(txMi) : dmrCrypt_nextMi(txMi);
+#ifdef CONFIG_DMR_TX_VOICE
+        txSpeechBurst(speech, n);
+#else
+        if (!dmrTxVoice_burst(speech, txEncrypted ? txKey : NULL,
+                              txAes ? txAesKey : NULL, txMi, n, txBp,
+                              txHbp, txHbpLen))
             dmrTx_silence(speech);
+#endif
         dmrTx_voiceBurst(bits, txCc, n, &txCall, speech);
         if ((n == 5) && txFinishing
-            && (dmrTxVoice_drained()
+            && (txSpeechDrained()
                 || (getTick() - txFinishStart > TX_FINISH_MAX_MS)))
             txEnding = true;
     } else if (txLeft > 0) {
@@ -792,6 +1077,11 @@ static bool txNext(const rtxStatus_t *rtx)
 
     dmrMod_period(&txMod, bits, txIdle);
     outputStream_sync(txStream, true);
+#ifdef CONFIG_DMR_TX_PULSED
+    /* The period just handed over starts at the DAC one latency after the
+     * boundary this returned at */
+    txPulse_schedule(&txPulseTimes);
+#endif
     txIdle = outputStream_getIdleBuffer(txStream);
     long long now = getTick();
     if (txLast != 0 && now - txLast > txGapMax)
@@ -907,7 +1197,18 @@ void OpMode_DMR::update(rtxStatus_t *const rtx, const bool newCfg)
 #if defined(__ZEPHYR__) && defined(CONFIG_TETRA_LOG)
     uint32_t start = k_cycle_get_32();
 #endif
+    dmrDemod_setSlotOnly(&receiver.demod, state.settings.dmrSlotFilter);
     dmrLink_process(&receiver, block.data, (unsigned)block.len);
+#ifdef CONFIG_FAST_COPY
+    /* Fast copy read the colour code with the other polarity: a call
+     * joined late, never a data burst to learn it from. Flipped here, the
+     * receiver decodes the call too */
+    if (fastCopy_dmrFlip()) {
+        dmrDemod_setInverted(&receiver.demod, !receiver.demod.inverted);
+        dmrLink_reset(&receiver);
+        DLOG("dmr fast copy: polarity flipped");
+    }
+#endif
 #if defined(__ZEPHYR__) && defined(CONFIG_TETRA_LOG)
     /* Processing time against the samples' time, for the log */
     busyCycles += k_cycle_get_32() - start;

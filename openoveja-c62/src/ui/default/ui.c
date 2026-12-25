@@ -297,13 +297,6 @@ const uint8_t settings_m17_num = sizeof(settings_m17_items)/sizeof(settings_m17_
 #endif
 const uint8_t settings_fm_num = sizeof(settings_fm_items) / sizeof(settings_fm_items[0]);
 #ifdef CONFIG_TETRA_AFC
-/* OPENOVEJA_C62_MENU_INDEX_ENUM */
-enum {
-    M17_CALLSIGN = 0,
-    T_SLOT       = 1,
-    CTCSS_Tone   = 0,
-    CTCSS_Enabled = 1
-};
 const uint8_t settings_tetra_num = sizeof(settings_tetra_items) / sizeof(settings_tetra_items[0]);
 #endif
 const uint8_t settings_accessibility_num = sizeof(settings_accessibility_items)/sizeof(settings_accessibility_items[0]);
@@ -1926,7 +1919,6 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 break;
             // Messages (SMS) screens
-#ifdef OPENOVEJA_UI_EXTENDED
             case MESSAGES_LIST:
                 _ui_fsmMessagesList(&ui_state, msg);
                 break;
@@ -1936,7 +1928,6 @@ void ui_updateFSM(bool *sync_rtx)
             case MESSAGES_COMPOSE:
                 _ui_fsmMessagesCompose(&ui_state, msg);
                 break;
-#endif
             // Top menu screen
             case MENU_TOP:
                 if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -1957,8 +1948,8 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = MENU_CONTACTS;
                             break;
                         case M_MESSAGES:
-                            // messages_list_seq no existe en ui_state_t
-                            state.ui_screen = TETRA_MESSAGES;
+                            ui_state.messages_list_seq = 0;
+                            state.ui_screen = MESSAGES_LIST;
                             break;
 #ifdef CONFIG_GPS
                         case M_GPS:
@@ -2448,7 +2439,6 @@ void ui_updateFSM(bool *sync_rtx)
                 {
                     switch (ui_state.menu_selected)
                     {
-#ifdef OPENOVEJA_UI_EXTENDED
                         case M17_CALLSIGN:
                             // Handle text input for M17 callsign
                             if(msg.keys & KEY_ENTER)
@@ -2483,7 +2473,6 @@ void ui_updateFSM(bool *sync_rtx)
                                 f1Handled=true;
                             }
                             break;
-#endif
                         case M17_METATEXT:
                             // Handle text input for the M17 meta text
                             if(msg.keys & KEY_ENTER)
@@ -2553,7 +2542,6 @@ void ui_updateFSM(bool *sync_rtx)
                         ui_state.edit_mode = true;
 
                         // If callsign input, reset text input variables
-#ifdef OPENOVEJA_UI_EXTENDED
                         if(ui_state.menu_selected == M17_CALLSIGN)
                         {
                             _ui_textInputReset(ui_state.new_callsign,
@@ -2572,7 +2560,6 @@ void ui_updateFSM(bool *sync_rtx)
                                             true, true, ui_state.new_meta_text);
                         }
                     }
-#endif
                     else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                         _ui_menuUp(settings_m17_num);
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
@@ -2607,7 +2594,6 @@ void ui_updateFSM(bool *sync_rtx)
                                      msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
-#ifdef OPENOVEJA_UI_EXTENDED
                         case T_SLOT:
                             if (msg.keys & KEY_RIGHT || msg.keys & KEY_DOWN ||
                                 msg.keys & KNOB_RIGHT)
@@ -2619,7 +2605,6 @@ void ui_updateFSM(bool *sync_rtx)
                                      msg.keys & KEY_ESC)
                                 ui_state.edit_mode = false;
                             break;
-#endif
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2632,10 +2617,8 @@ void ui_updateFSM(bool *sync_rtx)
                     if (ui_state.menu_selected == T_AFC)
                         state.settings.tetraAfcOff =
                             !state.settings.tetraAfcOff;
-#ifdef OPENOVEJA_UI_EXTENDED
                     else if (ui_state.menu_selected == T_SLOT)
                         _ui_tetraSlotStep(msg.keys & KEY_RIGHT);
-#endif
                 }
                 else if (msg.keys & KEY_ENTER)
                     ui_state.edit_mode = true;
@@ -2651,7 +2634,6 @@ void ui_updateFSM(bool *sync_rtx)
 
                     switch (ui_state.menu_selected)
                     {
-#ifdef OPENOVEJA_UI_EXTENDED
                         case CTCSS_Tone:
                             if (msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
                             {
@@ -2688,7 +2670,6 @@ void ui_updateFSM(bool *sync_rtx)
 
                             *sync_rtx = true;
                             break;
-#endif
                     }
                 }
                 else if (msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
@@ -2875,7 +2856,6 @@ bool ui_updateGUI()
             _ui_drawMenuContacts(&ui_state);
             break;
         // Messages (SMS) screens
-#ifdef OPENOVEJA_UI_EXTENDED
         case MESSAGES_LIST:
             _ui_drawMessagesList(&ui_state);
             break;
@@ -2885,7 +2865,6 @@ bool ui_updateGUI()
         case MESSAGES_COMPOSE:
             _ui_drawMessagesCompose(&ui_state);
             break;
-#endif
 #ifdef CONFIG_GPS
         // GPS menu screen
         case MENU_GPS:
@@ -2988,7 +2967,7 @@ bool ui_updateGUI()
         gfx_drawRect(box, boxW, boxH, black, true);
         gfx_drawRect(box, boxW, boxH, color_white, false);
         gfx_print(line1, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, color_white,
-                  "%s", "SMS");
+                  "%s", currentLanguage->smsArrived);
 
         const struct message *last = messages_get(0);
         if((last != NULL) && (last->direction == MSG_DIR_RX))

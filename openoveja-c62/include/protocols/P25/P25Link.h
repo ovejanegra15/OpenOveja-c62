@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -54,6 +54,7 @@ extern "C" {
 
 /** Algorithm ID of clear speech */
 #define P25_ALG_CLEAR 0x80
+#define P25_ALG_AES256 0x84 /**< AES-256 (OFB), the only one this radio sends */
 
 /** Frames without voice before a call is taken as ended (no TDU) */
 #define P25_LINK_CALL_TIMEOUT 3

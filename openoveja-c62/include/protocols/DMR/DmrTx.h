@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -29,6 +29,17 @@ extern "C" {
 #ifndef C62_DMR_TX_SRC
 #define C62_DMR_TX_SRC 1
 #endif
+/*
+ * C62_DMR_TX_TDMA_DIRECT: 1 sends the TDMA direct mode syncs of timeslot 1
+ * or 2, for a radio whose channel is set to dual capacity direct mode (a
+ * radio on TS1 does not play TS2); 0 (default) sends the mobile station
+ * sync, which carries no timeslot: what radios on an ordinary simplex
+ * channel decode. A Motorola R7 on a simplex channel did not decode the
+ * TDMA direct mode syncs (2026-12-20).
+ */
+#ifndef C62_DMR_TX_TDMA_DIRECT
+#define C62_DMR_TX_TDMA_DIRECT 0
+#endif
 #define DMR_TX_ID_MAX 16777215u /**< Largest 24-bit ID */
 
 /** @return the talkgroup called, from its setting (0: the built-in one) */
@@ -49,6 +60,21 @@ static inline uint8_t dmrTx_colourCode(uint8_t setting)
     return (setting != 0) ? (uint8_t)((setting - 1) & 0xf) : 1;
 }
 
+/**
+ * @return the timeslot to send in, from the receive filter setting (0 both,
+ * 1, 2): with C62_DMR_TX_TDMA_DIRECT 2 for TS2, else 1 (Both sends TS1),
+ * without it 0, the mobile station sync with no timeslot.
+ */
+static inline uint8_t dmrTx_slot(uint8_t slotFilter)
+{
+#if C62_DMR_TX_TDMA_DIRECT
+    return (slotFilter == 2) ? 2 : 1;
+#else
+    (void)slotFilter;
+    return 0;
+#endif
+}
+
 /** A call's link control: who calls whom */
 struct dmrTxCall {
     bool group;   /**< Group call, else private */
@@ -57,6 +83,11 @@ struct dmrTxCall {
     bool privacy; /**< Encrypted: privacy option and the EMB's PI bit set */
     bool basic;   /**< With privacy: Motorola Basic Privacy, the EMB's PI bit
                        clear (as MOTOTRBO sends it; a set one is muted) */
+    uint8_t slot; /**< Sync sent: 1 or 2 TDMA direct mode timeslot, 0 the
+                       mobile station sync (no timeslot) */
+    bool hytera;  /**< With privacy: Hytera Basic Privacy, the link control's
+                       feature set ID 0x68 instead of Motorola's 0x10 (set
+                       basic too: its EMB PI bit is clear) */
 };
 
 /**
@@ -70,9 +101,10 @@ struct dmrTxCall {
  * @param keyId: key ID.
  * @param mi: message indicator.
  * @param dst: the talkgroup or radio called.
+ * @param slot: as dmrTxCall.slot.
  */
 void dmrTx_piBurst(uint8_t *bits, uint8_t cc, uint8_t alg, uint8_t keyId,
-                   uint32_t mi, uint32_t dst);
+                   uint32_t mi, uint32_t dst, uint8_t slot);
 
 /**
  * A data burst carrying the link control: the voice LC header
@@ -104,6 +136,56 @@ void dmrTx_voiceBurst(uint8_t *bits, uint8_t cc, unsigned n,
  * Three AMBE+2 silence frames, 216 bits.
  */
 void dmrTx_silence(uint8_t *speech);
+
+/** Speech frames held (160 ms), each 49 bits before the FEC */
+#define DMR_TX_SPEECH_MAX 8
+/** Frames kept in hand once the speech is under way: 60 ms */
+#define DMR_TX_SPEECH_MARGIN 3
+/** Bits of an AMBE+2 frame before its FEC */
+#define DMR_TX_AMBE_BITS 49
+/** Frames in a voice burst */
+#define DMR_TX_BURST_FRAMES 3
+
+/**
+ * The speech frames waiting for their burst. A burst takes its three frames
+ * when it is built, a period (60 ms) apart, while the encoder makes one
+ * every 20 ms and now and then one late: with no frames in hand a late one
+ * left a whole burst silent. Here a short burst (at the start, or after a
+ * late encoder) sends its silence first, its speech at the end, and keeps
+ * DMR_TX_SPEECH_MARGIN frames in hand so that the speech then runs on
+ * without a gap. The same as P25's p25TxSpeech.
+ */
+struct dmrTxSpeech {
+    uint8_t frame[DMR_TX_SPEECH_MAX][DMR_TX_AMBE_BITS]; /**< One bit a byte */
+    uint8_t head;
+    uint8_t count;
+    bool filling;          /**< No speech sent since the start or a shortage */
+    uint16_t shortBursts;  /**< Bursts padded with silence before the end */
+    uint16_t silentFrames; /**< Frames of silence sent in them */
+};
+
+/** Empty, for a new call */
+void dmrTxSpeech_reset(struct dmrTxSpeech *s);
+
+/** @return true if no more frames fit */
+bool dmrTxSpeech_full(const struct dmrTxSpeech *s);
+
+/** Add a speech frame (49 bits, one bit per byte). */
+void dmrTxSpeech_push(struct dmrTxSpeech *s,
+                      const uint8_t bits[DMR_TX_AMBE_BITS]);
+
+/**
+ * The next burst's three frames: speech, the silence where it is short.
+ *
+ * @param last: no more speech will come (the call's end): the frames left
+ * go first and silence after them, none kept back.
+ * @param silent: the silence frame, 49 bits.
+ * @param out: the three frames.
+ * @return the speech frames used, 0 to 3.
+ */
+unsigned dmrTxSpeech_burst(struct dmrTxSpeech *s, bool last,
+                           const uint8_t silent[DMR_TX_AMBE_BITS],
+                           uint8_t out[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS]);
 
 #ifdef __cplusplus
 }
