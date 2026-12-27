@@ -69,9 +69,10 @@ void codec_init()
 {
     pthread_mutex_lock(&init_mutex);
     initCnt += 1;
+    uint8_t count = initCnt;
     pthread_mutex_unlock(&init_mutex);
 
-    if (initCnt > 0)
+    if (count > 1)
         return;
 
     running = false;
@@ -337,6 +338,14 @@ static void *decodeFunc(void *arg)
     }
 
     codec2 = codec2_create(CODEC2_MODE_3200);
+    if (codec2 == NULL) {
+        CODEC_DBG("decode: codec2_create FAILED (out of memory?)\n");
+        audioStream_stop(oStream);
+        if (reqStop == false)
+            pthread_detach(pthread_self());
+        codecThreadExit();
+        return NULL;
+    }
 
     // Ensure that thread start is correctly synchronized with the output
     // stream to avoid having the decode function writing in a memory area
