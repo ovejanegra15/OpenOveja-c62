@@ -83,7 +83,7 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 option(C62_DMR "DMR receive mode" ON)
 # C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
 #   Receive only. OFF by default: -DC62_NXDN=ON. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
-option(C62_NXDN "NXDN receive mode" OFF)
+option(C62_NXDN "NXDN receive mode" ON)
 option(C62_P25 "P25 receive mode" ON)
 # C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
