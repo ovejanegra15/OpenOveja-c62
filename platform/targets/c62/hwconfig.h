@@ -73,6 +73,13 @@ extern "C" {
  */
 #define CONFIG_DMR_SECTION ".psram_section"
 
+/*
+ * Codec2's state (core/codec2_pool.h) in PSRAM: of the heap in RAM only about
+ * 19 kB is left, and Codec2 wants 35 kB: without this, pressing PTT in M17
+ * ran out of memory in codec2_create() and the radio stopped
+ */
+#define CONFIG_CODEC2_POOL_SECTION ".psram_section"
+
 /* Microphone audio input, set for C62_ADC_MIC_GAIN_D below */
 #define CONFIG_MIC_GAIN 13
 

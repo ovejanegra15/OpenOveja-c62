@@ -6,6 +6,7 @@
 
 #include "core/audio_stream.h"
 #include "core/audio_codec.h"
+#include "core/codec2_pool.h"
 #include <pthread.h>
 #include "core/threads.h"
 // codec2 system library has a weird include prefix
@@ -203,6 +204,10 @@ static unsigned heapProbe(void)
     return 0;
 }
 
+/* How long to wait for the other Codec2 (the decoder's or the encoder's) to
+ * be closed, ms */
+#define CODEC2_WAIT_MS 200
+
 static void codecThreadExit(void)
 {
     // Clear the flag under the mutex and wake up any thread blocked in
@@ -241,9 +246,9 @@ static void *encodeFunc(void *arg)
 
     dsp_resetState(dcBlock);
     dsp_resetState(decimator);
-    codec2 = codec2_create(CODEC2_MODE_3200);
+    codec2 = codec2Pool_open(CODEC2_WAIT_MS);
     if (codec2 == NULL) {
-        CODEC_DBG("encode: codec2_create FAILED (out of memory?)\n");
+        CODEC_DBG("encode: codec2 FAILED (out of memory?)\n");
         audioStream_terminate(iStream);
         goto exit;
     }
@@ -302,7 +307,7 @@ static void *encodeFunc(void *arg)
     }
 
     audioStream_terminate(iStream);
-    codec2_destroy(codec2);
+    codec2Pool_close(codec2);
 
 exit:
     free(adcBuf);
@@ -333,7 +338,14 @@ static void *decodeFunc(void *arg)
         return NULL;
     }
 
-    codec2 = codec2_create(CODEC2_MODE_3200);
+    codec2 = codec2Pool_open(CODEC2_WAIT_MS);
+    if (codec2 == NULL) {
+        CODEC_DBG("decode: codec2 FAILED (out of memory?)\n");
+        audioStream_stop(oStream);
+        pthread_detach(pthread_self());
+        codecThreadExit();
+        return NULL;
+    }
 
     // Ensure that thread start is correctly synchronized with the output
     // stream to avoid having the decode function writing in a memory area
@@ -386,7 +398,7 @@ static void *decodeFunc(void *arg)
 
     // Stop stream and wait until its effective termination
     audioStream_stop(oStream);
-    codec2_destroy(codec2);
+    codec2Pool_close(codec2);
 
     // In case thread terminates due to invalid path or stream error, detach it
     // to ensure that its memory gets freed by the OS.

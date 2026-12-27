@@ -1,0 +1,42 @@
+openovejac62: arreglo del fallo de M17 al pulsar PTT (Codec2 sin memoria)
+=========================================================================
+
+Que fallaba (por tu registro serie)
+-----------------------------------
+Al pulsar PTT en M17 se crea el codificador de voz Codec2. Dentro, una
+reserva de memoria devolvia NULL y Codec2 hacia una aserto:
+  assertion "nlp->fft_cfg != NULL" failed ... nlp.c, line 194, nlp_create
+  abort()  ->  ZEPHYR FATAL ERROR 4: Kernel panic ... Halting system
+Del heap en RAM quedan unos 19 kB y Codec2 necesita unos 35 kB. No es un
+cuelgue: es un fallo fatal, por eso hay que apagar la radio.
+
+Que cambia
+----------
+Codec2 pasa a reservar su memoria de un pool de 40 kB en PSRAM (la misma
+solucion que usa super62: core/codec2_pool.h).
+
+Ficheros (rutas del repo, sobre lo que ya tienes compilando):
+  CMakeLists.txt                                   (raiz) anade el .c y hace
+                                                   que Codec2 use el pool
+  openoveja-c62/include/core/codec2_pool.h         (nuevo)
+  openoveja-c62/include/core/codec2_pool_alloc.h   (nuevo)
+  openoveja-c62/src/core/codec2_pool.c             (nuevo)
+  openoveja-c62/src/core/audio_codec.c             abre/cierra Codec2 con el pool
+  platform/targets/c62/hwconfig.h                  CONFIG_CODEC2_POOL_SECTION
+
+Como subirlo (web de GitHub)
+----------------------------
+Add file > Upload files. Arrastra CMakeLists.txt y las carpetas
+"openoveja-c62" y "platform" de este zip. Commit.
+
+No cambies nada mas: deja el CMakeLists.txt de platform/targets/c62 como lo
+tienes ahora (con C62_BASEBAND_DUMP en OFF) para poder volver a leer el
+registro serie.
+
+Que probar
+----------
+1. Compila, flashea y abre el terminal serie como la otra vez.
+2. M17 > PTT. Debe salir "encode: codec2 ready" y no el fallo.
+3. Si ahora falla en otro punto, pasame de nuevo el registro. Este arreglo
+   quita la causa de este fallo; puede haber otro mas adelante en la
+   transmision.

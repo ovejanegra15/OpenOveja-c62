@@ -128,6 +128,7 @@ target_sources(app
     openoveja-c62/src/core/datetime.c
     openoveja-c62/src/core/openrtx.c
     openoveja-c62/src/core/audio_codec.c
+    openoveja-c62/src/core/codec2_pool.c
     openoveja-c62/src/core/messages.c
     openoveja-c62/src/core/notify_tone.c
     openoveja-c62/src/core/tetra_scan.c
@@ -188,6 +189,14 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
+# Codec2 allocates from a pool of its own (core/codec2_pool.h)
+if (${BOARD} STREQUAL "c62")
+    get_target_property(APP_SOURCES app SOURCES)
+    list(FILTER APP_SOURCES INCLUDE REGEX "subprojects/codec2/src/")
+    set_source_files_properties(${APP_SOURCES} PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_LIST_DIR}/openoveja-c62/include/core/codec2_pool_alloc.h")
+endif()
 
 
 
