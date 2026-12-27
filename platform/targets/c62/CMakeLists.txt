@@ -53,7 +53,7 @@ target_sources(app
 #   C62_REG43_SWEEP_MS. Use it with the dump to measure each setting.
 #
 option(C62_WIDE_RX "Widest BK4819 RX filter in M17 mode" ON)
-option(C62_BASEBAND_DUMP "Stream raw RX baseband over UART" ON)
+option(C62_BASEBAND_DUMP "Stream raw RX baseband over UART" OFF)
 # C62_REMOTE: remote control over the programming cable, for automated tests
 #   (scripts/c62_remote.py). The cable's TX line is the PTT pad, which
 #   becomes UART RX: PTT does not work in these builds.
