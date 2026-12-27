@@ -59,6 +59,9 @@ static uint64_t dataBuffer[BUF_SIZE];
 
 static void *encodeFunc(void *arg);
 static void *decodeFunc(void *arg);
+#ifdef __ZEPHYR__
+static uint8_t __aligned(8) codec_stack_buf[CODEC2_THREAD_STKSIZE];
+#endif
 static bool startThread(const pathId path, void *(*func)(void *));
 static void stopThread();
 
@@ -453,12 +456,8 @@ static bool startThread(const pathId path, void *(*func)(void *))
 #elif defined(__ZEPHYR__)
     // Allocate and set the stack for CODEC2 thread
     CODEC_DBG("start: heap can still give at least %u bytes\n", heapProbe());
-    codec_thread_stack = malloc(CODEC2_THREAD_STKSIZE * sizeof(uint8_t));
-    CODEC_DBG("start: stack malloc = %p\n", codec_thread_stack);
-    if (codec_thread_stack == NULL) {
-        running = false;
-        return false;
-    }
+    codec_thread_stack = codec_stack_buf;
+    CODEC_DBG("start: stack static = %p\n", codec_thread_stack);
     pthread_attr_setstack(&codecAttr, codec_thread_stack,
                           CODEC2_THREAD_STKSIZE);
 #endif
@@ -469,7 +468,7 @@ static bool startThread(const pathId path, void *(*func)(void *))
     if (ret != 0) {
         running = false;
 #ifdef __ZEPHYR__
-        free(codec_thread_stack);
+        /* static stack: do not free */
 #endif
     }
 
@@ -487,6 +486,6 @@ static void stopThread()
     size_t size;
 
     pthread_attr_getstack(&codecAttr, &addr, &size);
-    free(addr);
+    if (addr != NULL && addr != codec_stack_buf) { free(addr); }
 #endif
 }
