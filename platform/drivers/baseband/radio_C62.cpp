@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <string>
 
+#ifdef CONFIG_DMR_TX
+#include "protocols/DMR/DmrTx.h"
+#endif
 #include "drivers/baseband/BK4819.h"
 #include "radioUtils.h"
 #ifdef C62_BASEBAND_DUMP
@@ -311,12 +314,8 @@ void radio_enableTx()
     if (radioMode == OPMODE_DMR)
         return;
 #else
-    /* DMR transmit: only in the amateur bands */
-    if (radioMode == OPMODE_DMR
-        && !((config->txFrequency >= 144000000u
-              && config->txFrequency <= 146000000u)
-             || (config->txFrequency >= 430000000u
-                 && config->txFrequency <= 440000000u)))
+    /* DMR transmit: only in the bands the build allows */
+    if (radioMode == OPMODE_DMR && !dmrTx_bandAllowed(config->txFrequency))
         return;
 #endif
 

@@ -35,13 +35,29 @@ extern "C" {
 #endif
 
 /**
- * The amateur bands DMR is sent in: 144 to 146 MHz and 430 to 440 MHz
- * (IARU Region 1). The transmitter is never keyed outside them.
+ * The frequencies DMR is sent on, Hz: a VHF and a UHF range. The transmitter
+ * is never keyed outside them. By default the amateur bands (IARU Region 1);
+ * the build sets them (platform/targets/c62/CMakeLists.txt). The radio is
+ * rated for 137 to 174 MHz and 390 to 480 MHz: outside them its output
+ * filters do not clean the signal.
  */
+#ifndef C62_DMR_TX_VHF_MIN
+#define C62_DMR_TX_VHF_MIN 144000000u
+#endif
+#ifndef C62_DMR_TX_VHF_MAX
+#define C62_DMR_TX_VHF_MAX 146000000u
+#endif
+#ifndef C62_DMR_TX_UHF_MIN
+#define C62_DMR_TX_UHF_MIN 430000000u
+#endif
+#ifndef C62_DMR_TX_UHF_MAX
+#define C62_DMR_TX_UHF_MAX 440000000u
+#endif
+
 static inline bool dmrTx_bandAllowed(uint32_t hz)
 {
-    return (hz >= 144000000u && hz <= 146000000u)
-        || (hz >= 430000000u && hz <= 440000000u);
+    return (hz >= C62_DMR_TX_VHF_MIN && hz <= C62_DMR_TX_VHF_MAX)
+        || (hz >= C62_DMR_TX_UHF_MIN && hz <= C62_DMR_TX_UHF_MAX);
 }
 /*
  * C62_DMR_TX_TDMA_DIRECT: 1 sends the TDMA direct mode syncs of timeslot 1

@@ -93,12 +93,20 @@ option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" ON)
 #   header, voice bursts from the microphone encoded with mbelib-neo's AMBE+2
 #   encoder, a terminator) to talkgroup C62_DMR_TX_TG from radio ID
 #   C62_DMR_TX_SRC on colour code C62_DMR_TX_CC, at the channel's frequency
-#   and power. Only in the amateur bands (144-146 and 430-440 MHz). Needs
+#   and power, within the frequencies set below. Needs
 #   C62_DMR and C62_DMR_VOICE, else it sends silence.
 option(C62_DMR_TX "DMR transmit (simplex, one talkgroup)" ON)
 set(C62_DMR_TX_SRC 2143143 CACHE STRING "DMR transmit: this radio's ID")
 set(C62_DMR_TX_TG 214128 CACHE STRING "DMR transmit: talkgroup called")
 set(C62_DMR_TX_CC 12 CACHE STRING "DMR transmit: colour code (0 to 15)")
+# The frequencies it transmits on, Hz (a VHF and a UHF range). The radio is
+# rated for 137-174 MHz and 390-480 MHz. Transmit only where your licence or
+# authorisation allows: the responsibility is yours. The amateur bands of
+# IARU Region 1 are 144000000-146000000 and 430000000-440000000.
+set(C62_DMR_TX_VHF_MIN 140000000 CACHE STRING "DMR transmit: VHF from, Hz")
+set(C62_DMR_TX_VHF_MAX 174000000 CACHE STRING "DMR transmit: VHF to, Hz")
+set(C62_DMR_TX_UHF_MIN 400000000 CACHE STRING "DMR transmit: UHF from, Hz")
+set(C62_DMR_TX_UHF_MAX 470000000 CACHE STRING "DMR transmit: UHF to, Hz")
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
@@ -203,7 +211,9 @@ if(C62_DMR AND C62_DMR_TX)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTxVoice.c)
   target_compile_definitions(app PRIVATE CONFIG_DMR_TX
     C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG}
-    C62_DMR_TX_CC=${C62_DMR_TX_CC} C62_DMR_TX_TDMA_DIRECT=0)
+    C62_DMR_TX_CC=${C62_DMR_TX_CC} C62_DMR_TX_TDMA_DIRECT=0
+    C62_DMR_TX_VHF_MIN=${C62_DMR_TX_VHF_MIN}u C62_DMR_TX_VHF_MAX=${C62_DMR_TX_VHF_MAX}u
+    C62_DMR_TX_UHF_MIN=${C62_DMR_TX_UHF_MIN}u C62_DMR_TX_UHF_MAX=${C62_DMR_TX_UHF_MAX}u)
 endif()
 if(C62_NXDN)
   target_sources(app PRIVATE
