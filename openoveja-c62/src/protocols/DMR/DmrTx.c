@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -9,9 +9,16 @@
 #include "protocols/DMR/DmrLink.h"
 #include "protocols/DMR/DmrTx.h"
 
-/* Mobile station syncs (ETSI TS 102 361-1, 9.1.1): data is voice inverted */
+/*
+ * Syncs (ETSI TS 102 361-1, 9.1.1 and 9.1.2): data is voice inverted.
+ * Mobile station sourced, for simplex without a timeslot, and TDMA direct
+ * mode timeslot 1 and 2 (the same values as DmrDemod.c's search table, and
+ * dsd-neo / dsd-fme / MMDVM).
+ */
 #define MS_VOICE_SYNC 0x7F7D5DD57DFDull
-#define MS_DATA_SYNC (MS_VOICE_SYNC ^ 0xAAAAAAAAAAAAull)
+#define TS1_VOICE_SYNC 0x5D577F7757FFull
+#define TS2_VOICE_SYNC 0x7DFFD5F55D5Full
+#define DATA_OF(v) ((v) ^ 0xAAAAAAAAAAAAull)
 
 /* LC CRC masks of the header and terminator (9.3.7) */
 #define MASK_HEADER 0x96
@@ -26,6 +33,13 @@ static const uint8_t silenceFrame[9] = {
     0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B,
 };
 
+static uint64_t syncFor(unsigned slot, bool voice)
+{
+    uint64_t v = (slot == 1) ? TS1_VOICE_SYNC :
+                 (slot == 2) ? TS2_VOICE_SYNC : MS_VOICE_SYNC;
+    return voice ? v : DATA_OF(v);
+}
+
 static void put(uint8_t *bits, uint64_t value, unsigned n)
 {
     for (unsigned i = 0; i < n; i++)
@@ -39,7 +53,7 @@ static void lcBytes(const struct dmrTxCall *c, uint8_t lc[12])
     /* A privacy call is Motorola's (FID 0x10), as a MOTOTRBO R7 sends Basic
      * Privacy on a simplex channel: with FID 0 it accepts the call but plays
      * nothing */
-    lc[1] = c->privacy ? 0x10 : 0;
+    lc[1] = !c->privacy ? 0 : c->hytera ? 0x68 : 0x10;
     lc[2] = c->privacy ? DMR_OPT_PRIVACY : 0;
     lc[3] = (uint8_t)(c->dst >> 16);
     lc[4] = (uint8_t)(c->dst >> 8);
@@ -69,7 +83,7 @@ void dmrTx_lcBurst(uint8_t *bits, uint8_t cc, uint8_t dataType,
         dmrFec_golay2087Encode((uint8_t)((cc & 0xf) << 4 | (dataType & 0xf)));
     memcpy(&bits[0], &coded[0], 98);
     put(&bits[98], slotType >> 10, 10);
-    put(&bits[108], MS_DATA_SYNC, 48);
+    put(&bits[108], syncFor(call->slot, false), 48);
     put(&bits[156], slotType & 0x3ff, 10);
     memcpy(&bits[166], &coded[98], 98);
 }
@@ -84,7 +98,7 @@ void dmrTx_voiceBurst(uint8_t *bits, uint8_t cc, unsigned n,
     memcpy(&bits[156], &speech[108], 108);
 
     if (n == 0) {
-        put(&bits[108], MS_VOICE_SYNC, 48);
+        put(&bits[108], syncFor(call->slot, true), 48);
         return;
     }
 
@@ -105,7 +119,7 @@ void dmrTx_voiceBurst(uint8_t *bits, uint8_t cc, unsigned n,
 }
 
 void dmrTx_piBurst(uint8_t *bits, uint8_t cc, uint8_t alg, uint8_t keyId,
-                   uint32_t mi, uint32_t dst)
+                   uint32_t mi, uint32_t dst, uint8_t slot)
 {
     uint8_t info[12];
     uint8_t coded[196];
@@ -129,7 +143,7 @@ void dmrTx_piBurst(uint8_t *bits, uint8_t cc, uint8_t alg, uint8_t keyId,
         dmrFec_golay2087Encode((uint8_t)((cc & 0xf) << 4 | DMR_DT_PI_HEADER));
     memcpy(&bits[0], &coded[0], 98);
     put(&bits[98], slotType >> 10, 10);
-    put(&bits[108], MS_DATA_SYNC, 48);
+    put(&bits[108], syncFor(slot, false), 48);
     put(&bits[156], slotType & 0x3ff, 10);
     memcpy(&bits[166], &coded[98], 98);
 }
@@ -140,4 +154,69 @@ void dmrTx_silence(uint8_t *speech)
         unsigned k = i % 72;
         speech[i] = (uint8_t)((silenceFrame[k / 8] >> (7 - k % 8)) & 1);
     }
+}
+
+void dmrTxSpeech_reset(struct dmrTxSpeech *s)
+{
+    s->head = 0;
+    s->count = 0;
+    s->filling = true;
+    s->shortBursts = 0;
+    s->silentFrames = 0;
+}
+
+bool dmrTxSpeech_full(const struct dmrTxSpeech *s)
+{
+    return s->count >= DMR_TX_SPEECH_MAX;
+}
+
+void dmrTxSpeech_push(struct dmrTxSpeech *s,
+                      const uint8_t bits[DMR_TX_AMBE_BITS])
+{
+    if (dmrTxSpeech_full(s))
+        return;
+    uint8_t *f = s->frame[(s->head + s->count) % DMR_TX_SPEECH_MAX];
+    for (unsigned i = 0; i < DMR_TX_AMBE_BITS; i++)
+        f[i] = bits[i] & 1;
+    s->count++;
+}
+
+unsigned dmrTxSpeech_burst(struct dmrTxSpeech *s, bool last,
+                           const uint8_t silent[DMR_TX_AMBE_BITS],
+                           uint8_t out[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS])
+{
+    unsigned n;
+    unsigned first = 0; /* The first frame with speech */
+    unsigned want =
+        DMR_TX_BURST_FRAMES + (s->filling ? DMR_TX_SPEECH_MARGIN : 0);
+    if (s->count >= want) {
+        n = DMR_TX_BURST_FRAMES;
+        s->filling = false;
+    } else if (last) {
+        n = (s->count < DMR_TX_BURST_FRAMES) ? s->count : DMR_TX_BURST_FRAMES;
+    } else {
+        /* Short: silence first, the speech at the end, some kept back */
+        n = (s->count > DMR_TX_SPEECH_MARGIN) ?
+                s->count - DMR_TX_SPEECH_MARGIN :
+                0;
+        if (n > DMR_TX_BURST_FRAMES)
+            n = DMR_TX_BURST_FRAMES;
+        first = DMR_TX_BURST_FRAMES - n;
+        /* Speech sent: from here on it must not stop, a margin is enough */
+        s->filling = (n == 0);
+        if (n < DMR_TX_BURST_FRAMES) {
+            s->shortBursts++;
+            s->silentFrames += (uint16_t)(DMR_TX_BURST_FRAMES - n);
+        }
+    }
+    for (unsigned j = 0; j < DMR_TX_BURST_FRAMES; j++) {
+        if (j < first || j >= first + n) {
+            memcpy(out[j], silent, DMR_TX_AMBE_BITS);
+            continue;
+        }
+        memcpy(out[j], s->frame[s->head], DMR_TX_AMBE_BITS);
+        s->head = (uint8_t)((s->head + 1) % DMR_TX_SPEECH_MAX);
+        s->count--;
+    }
+    return n;
 }

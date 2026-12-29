@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -25,6 +25,10 @@
 #include "protocols/DMR/DmrVoice.h"
 #ifdef __ZEPHYR__
 #include <zephyr/kernel.h>
+#endif
+#ifdef CONFIG_TETRA_LOG
+#include "interfaces/delays.h"
+#include "protocols/TETRA/TetraLog.h"
 #endif
 
 #ifndef M_PI
@@ -64,6 +68,16 @@
 #define AGC_START 8.0f
 #define AGC_RISE 1.02f
 #define AGC_PEAKS 25
+/*
+ * Noise gate: when the loudest of the last half second (before the gain) is
+ * below this, a fraction of full scale (about -50 dBFS: the microphone's
+ * own noise, a peak of a few counts to a hundred), the frame is silence.
+ * Without it the gain rose to AGC_MAX on the noise of an idle microphone
+ * and the vocoder encoded that as a whirling, watery sound (2026-12-20).
+ * Speech, even whispered, peaks far above. The half second keeps the gate
+ * open through the pauses of speech; it opens on the first loud frame.
+ */
+#define GATE_PEAK 0.003f
 #define QUEUE_FRAMES \
     48 /* 960 ms: the speech left at the end and a roger beep */
 /*
@@ -107,8 +121,9 @@ static enum codec codec;
 static mbe_parms curMp LARGE, prevMp LARGE, prevMpEnhanced LARGE;
 static float in[FRAME_SAMPLES] LARGE;
 static stream_sample_t micBuf[2 * MIC_FRAME] LARGE __attribute__((aligned(4)));
-/* In RAM: the filter runs on every sample (about 1.3 M multiplies a second) */
-static float firTaps[FIR_TAPS];
+/* In RAM: the filter runs on every sample (0.64 M multiplies a second); the
+ * first half of its symmetric taps */
+static float firTaps[FIR_TAPS / 2];
 static float firHist[2 * FIR_TAPS]; /* Each sample twice: no wrapping */
 static unsigned firPos;
 static unsigned firPhase;
@@ -121,25 +136,46 @@ static uint16_t tail[ROGER_BEEP_MAX_FRAMES]; /* Tones, Hz, one per frame */
 static volatile size_t tailLen;
 /*
  * Level of the tones: AD of AMBE+2 tone frames (TIA-102.BABA-1 7.2), 127 for
- * -2.5 dB of full scale, 0.71 dB a step: 110 is about -14.6 dB, a sine of a
- * third of full scale, as loud as the speech after the gain
+ * -2.5 dB of full scale, 0.71 dB a step: 93 is about -26.3 dB, a sine of
+ * a twentieth of full scale. Was 110 (-14.6 dB) until 2026-12-20, then 101:
+ * both still too loud on air
  */
-#define TONE_AD 110
+#define TONE_AD 93
 /* Tone IDs of single tones: 31.25 Hz each, from 7 to 122 */
 #define TONE_STEP_HZ 31.25f
 #define TONE_ID_MIN 7
 #define TONE_ID_MAX 122
-/* IMBE's tones (P25): a sine a third of full scale, as AMBE+2's */
-#define IMBE_TONE_PEAK 10923.0f
+/* IMBE's tones (P25) and AMBE's (D-STAR): a sine a twelfth of full scale,
+ * as AMBE+2's (was a third until 2026-12-20: -12 dB) */
+#define IMBE_TONE_PEAK 2731.0f
 static volatile bool finishRequest; /* Set by the rtx thread */
 static volatile bool finished;      /* The last frame is queued */
 static codeBits quietFrame LARGE;   /* Silence encoded: pads the last burst */
 static ambeBits silentBits; /* DMR's silence frame: fills a burst late */
 static volatile bool quietKnown;
 
+/*
+ * Late frames. The first take of a call waits for PREFILL_FRAMES more than
+ * it needs (20 ms): the encoder's frames come at the microphone's pace and
+ * the transmitter's takes at its own, and with none to spare one frame
+ * encoded late, or a little clock drift, left a burst silent. Once the call
+ * is under way a take the encoder is late for is concealed rather than
+ * sent silent: the last frame again, then silence (DMR's silence frame),
+ * and the frames that come late go out after it. P25 polls for its frames
+ * and pads LDUs itself (P25Tx.h): it takes no concealment.
+ */
+#define PREFILL_FRAMES 1
+static bool primed;           /* The call's first frames taken */
+static codeBits lastBits LARGE; /* The last frame taken, before encryption */
+static unsigned lateRun;      /* Frames concealed since the last one taken */
+
 static volatile uint32_t statFrames;
 static volatile uint32_t statUnderruns;
 static volatile uint32_t statEncodeUs;
+static volatile uint32_t statEncodeSum; /* us, for the mean */
+static volatile uint32_t statWaits;     /* Takes before the first frames */
+static volatile uint32_t statConcealed; /* Frames concealed later */
+static volatile uint32_t statQueueMax;  /* Frames queued, at most */
 static volatile uint32_t statMicPeak; /* Before the gain */
 static volatile uint64_t statMicSquares;
 static volatile uint32_t statMicSamples;
@@ -147,6 +183,7 @@ static volatile float statGain;
 static float agcPeaks[AGC_PEAKS];
 static unsigned agcPos;
 static float agcGain;
+static volatile float micTrim = 1.0f; /* Settings > Transmit > Mic gain */
 
 #ifdef __ZEPHYR__
 static uint8_t threadStack[THREAD_STACK] LARGE __attribute__((aligned(8)));
@@ -176,22 +213,25 @@ static void push(const char *f)
     }
     memcpy(queue[(queueHead + queueCount) % QUEUE_FRAMES], f, frameBytes());
     queueCount++;
+    if (queueCount > statQueueMax)
+        statQueueMax = queueCount;
     pthread_mutex_unlock(&queueMutex);
 }
 
 /** The low-pass filter, cut off at FIR_CUTOFF, unity gain */
 static void firInit(void)
 {
+    /* Symmetric to the last bit: decimate() adds each pair's samples first */
     float sum = 0;
-    for (int n = 0; n < FIR_TAPS; n++) {
+    for (int n = 0; n < FIR_TAPS / 2; n++) {
         float t = (float)n - (float)(FIR_TAPS - 1) / 2.0f;
         float x = 2.0f * (float)M_PI * FIR_CUTOFF / MIC_RATE * t;
         float sinc = (fabsf(x) < 1e-6f) ? 1.0f : sinf(x) / x;
         float w = 0.54f - 0.46f * cosf(2.0f * (float)M_PI * n / (FIR_TAPS - 1));
         firTaps[n] = sinc * w;
-        sum += firTaps[n];
+        sum += 2.0f * firTaps[n];
     }
-    for (int n = 0; n < FIR_TAPS; n++)
+    for (int n = 0; n < FIR_TAPS / 2; n++)
         firTaps[n] /= sum;
     memset(firHist, 0, sizeof(firHist));
     firPos = firPhase = 0;
@@ -216,16 +256,18 @@ static bool decimate(stream_sample_t x, float *y)
     float v = (float)x / 32768.0f;
     firHist[firPos] = v;
     firHist[firPos + FIR_TAPS] = v;
-    firPos = (firPos + 1) % FIR_TAPS;
+    if (++firPos == FIR_TAPS)
+        firPos = 0;
     if (++firPhase < DECIM)
         return false;
     firPhase = 0;
 
-    /* firHist[firPos] onwards: the last FIR_TAPS samples, oldest first */
+    /* firHist[firPos] onwards: the last FIR_TAPS samples, oldest first. The
+     * taps are symmetric: half the multiplies */
     const float *h = &firHist[firPos];
     float acc = 0;
-    for (int k = 0; k < FIR_TAPS; k++)
-        acc += firTaps[k] * h[k];
+    for (int k = 0; k < FIR_TAPS / 2; k++)
+        acc += firTaps[k] * (h[k] + h[FIR_TAPS - 1 - k]);
 
     /* Then the high-pass filter */
     float out = hpB0 * acc + hpB1 * hpX1 + hpB2 * hpX2 - hpA1 * hpY1
@@ -288,6 +330,13 @@ static void encode(void)
     for (unsigned i = 0; i < AGC_PEAKS; i++)
         if (agcPeaks[i] > max)
             max = agcPeaks[i];
+    if (max < GATE_PEAK) {
+        /* Nothing but the microphone's noise: silence, the gain kept */
+        for (unsigned i = 0; i < FRAME_SAMPLES; i++)
+            in[i] = 0.0f;
+        encodeRaw(false);
+        return;
+    }
     float want = (max > 0) ? AGC_PEAK / max : AGC_MAX;
     if (want > AGC_MAX)
         want = AGC_MAX;
@@ -302,7 +351,7 @@ static void encode(void)
     statGain = agcGain;
 
     for (unsigned i = 0; i < FRAME_SAMPLES; i++)
-        in[i] = softLimit(in[i] * agcGain);
+        in[i] = softLimit(in[i] * agcGain * micTrim);
 
     encodeRaw(false);
 }
@@ -329,9 +378,11 @@ static void encodeRaw(bool quiet)
         return;
     mbe_moveMbeParms(&curMp, &prevMp);
 #ifdef __ZEPHYR__
+    /* Wall time: a thread above this one running meanwhile counts too */
     uint32_t us = k_cyc_to_us_floor32(k_cycle_get_32() - start);
     if (us > statEncodeUs)
         statEncodeUs = us;
+    statEncodeSum += us;
 #endif
     if (quiet && !quietKnown) {
         memcpy(quietFrame, f, sizeof(codeBits));
@@ -383,15 +434,20 @@ static void encodeTail(void)
     for (size_t i = 0; i < len; i++) {
 #ifdef CONFIG_DV_TX
         if (codec == CODEC_DSTAR) {
-            /* D-STAR: the tone itself, which the encoder sends as a tone
-             * frame; a pause as silence */
-            for (unsigned k = 0; k < FRAME_SAMPLES; k++)
-                in[k] = (tail[i] == 0) ?
-                            0.0f :
-                            0.33f * sinf(2.0f * (float)M_PI * (float)tail[i]
-                                         * (float)(i * FRAME_SAMPLES + k)
-                                         / 8000.0f);
-            encodeRaw(false);
+            /* D-STAR tone frames from the encoder (which codes all else as
+             * speech, mbelib.h); a pause as silence */
+            ambeBits f;
+            if (tail[i] == 0
+                || mbe_openrtxAmbe2400Tone(dstarEncoder, tail[i],
+                                           IMBE_TONE_PEAK, f, &curMp, &prevMp)
+                       < 0) {
+                memset(in, 0, sizeof(in));
+                encodeRaw(false);
+                continue;
+            }
+            mbe_moveMbeParms(&curMp, &prevMp);
+            push(f);
+            statFrames++;
             continue;
         }
 #endif
@@ -465,6 +521,17 @@ static void encodeRemote(void)
 static void *encodeThread(void *arg)
 {
     (void)arg;
+#ifdef __ZEPHYR__
+    /*
+     * Above the UI and the other OpenRTX threads (the lowest priority, no
+     * time slicing), as the speech decoder's thread: there a screen redraw,
+     * or any of them busy, held the encoder back until its frames came late.
+     * Still below the rtx thread, which every mode sending speech raises to
+     * DMR_RX_PRIORITY or above. It waits on the microphone for each frame,
+     * so the threads below get the time it leaves.
+     */
+    k_thread_priority_set(k_current_get(), DMR_SPEECH_PRIORITY);
+#endif
     silentInit();
     firInit();
 #ifdef CONFIG_REMOTE_AUDIO
@@ -548,6 +615,9 @@ static bool start(enum codec want)
     queueHead = queueCount = 0;
     pthread_mutex_unlock(&queueMutex);
     statFrames = statUnderruns = statEncodeUs = 0;
+    statEncodeSum = statWaits = statConcealed = statQueueMax = 0;
+    primed = false;
+    lateRun = 0;
     statMicPeak = statMicSamples = 0;
     statMicSquares = 0;
     memset(agcPeaks, 0, sizeof(agcPeaks));
@@ -589,6 +659,13 @@ static bool start(enum codec want)
     return running;
 }
 
+void dmrTxVoice_setMicGain(int8_t steps)
+{
+    static const float trim[9] = { 0.25f, 0.354f, 0.5f, 0.708f, 1.0f,
+                                   1.413f, 2.0f, 2.825f, 4.0f };
+    micTrim = (steps >= -4 && steps <= 4) ? trim[steps + 4] : 1.0f;
+}
+
 bool dmrTxVoice_start(void)
 {
     return start(CODEC_AMBE2);
@@ -618,19 +695,44 @@ void dmrTxVoice_stop(void)
     running = false;
     audioPath_release(micPath);
     micPath = -1;
+#ifdef CONFIG_TETRA_LOG
+    /* On the rtx thread, as the modes' own lines */
+    static const char *const names[] = { "ambe+2", "imbe", "dstar ambe" };
+    uint32_t n = statFrames;
+    tetraLog_printf(getTick(),
+                    "voice tx %s: %lu frames, encode mean %lu us, max %lu "
+                    "us; %lu takes before the first, %lu frames concealed, "
+                    "queue up to %lu",
+                    names[codec], (unsigned long)n,
+                    (unsigned long)(n ? statEncodeSum / n : 0),
+                    (unsigned long)statEncodeUs, (unsigned long)statWaits,
+                    (unsigned long)statConcealed,
+                    (unsigned long)statQueueMax);
+#endif
 }
+
+/** How take() fills frames the encoder is late for */
+enum late {
+    LATE_POLL,    /* Not at all (P25 polls), and no prefill */
+    LATE_REPEAT,  /* The last frame once, then not (D-STAR) */
+    LATE_SILENCE, /* The last frame once, then DMR's silence (AMBE+2) */
+};
 
 /**
  * Take n frames from the queue; the last ones of a call are padded with
- * silence.
+ * silence. Once the call's speech is under way, a take the encoder is late
+ * for is concealed as `late` says (PREFILL_FRAMES above).
  *
- * @return false if they are not ready.
+ * @return false if they are not ready, nor concealed.
  */
-static bool take(char *bits, size_t stride, unsigned n)
+static bool take(char *bits, size_t stride, unsigned n, enum late late)
 {
     pthread_mutex_lock(&queueMutex);
     bool last = finished && quietKnown && (queueCount > 0);
-    bool ready = running && ((queueCount >= n) || last);
+    unsigned need = n;
+    if (!primed && late != LATE_POLL)
+        need += PREFILL_FRAMES;
+    bool ready = running && ((queueCount >= need) || last);
     if (ready) {
         for (unsigned i = 0; i < n; i++) {
             if (queueCount == 0) {
@@ -638,9 +740,22 @@ static bool take(char *bits, size_t stride, unsigned n)
                 continue;
             }
             memcpy(&bits[i * stride], queue[queueHead], stride);
+            memcpy(lastBits, queue[queueHead], stride);
             queueHead = (queueHead + 1) % QUEUE_FRAMES;
             queueCount--;
         }
+        primed = true;
+        lateRun = 0;
+    } else if (running && primed && !finished && late != LATE_POLL
+               && (late == LATE_SILENCE || lateRun == 0)) {
+        for (unsigned i = 0; i < n; i++, lateRun++)
+            memcpy(&bits[i * stride], (lateRun == 0) ? lastBits : silentBits,
+                   stride);
+        statConcealed += n;
+        statUnderruns++; /* Counted with the takes left silent */
+        ready = true;
+    } else if (!primed) {
+        statWaits++;
     }
     pthread_mutex_unlock(&queueMutex);
     return ready;
@@ -652,7 +767,8 @@ bool dmrTxVoice_frames72(uint8_t *vch)
     static ambeBits bits[4];
     static dmrAmbeFrame frame;
 
-    if (codec != CODEC_AMBE2 || !take(bits[0], sizeof(ambeBits), 4)) {
+    if (codec != CODEC_AMBE2
+        || !take(bits[0], sizeof(ambeBits), 4, LATE_SILENCE)) {
         statUnderruns++;
         return false;
     }
@@ -663,30 +779,41 @@ bool dmrTxVoice_frames72(uint8_t *vch)
     return true;
 }
 
-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
-                      unsigned pos, uint8_t bp)
+bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
+                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
+                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen)
 {
     /* Static: the rtx thread calls this, and its stack is small */
     static ambeBits bits[DMR_VOICE_FRAMES];
     static dmrAmbeFrame frames[DMR_VOICE_FRAMES];
+    uint8_t aesStream[DMR_CRYPT_AES_STREAM];
 
     bool ready = (codec == CODEC_AMBE2)
-              && take(bits[0], sizeof(ambeBits), DMR_VOICE_FRAMES);
+              && take(bits[0], sizeof(ambeBits), DMR_VOICE_FRAMES,
+                      LATE_SILENCE);
 
     if (!ready) {
         statUnderruns++;
         /* Clear calls send DMR's silence burst; encrypted ones encrypt it */
-        if (key == NULL && bp == 0)
+        if (key == NULL && aesKey == NULL && bp == 0 && hbpLen == 0)
             return false;
         for (int i = 0; i < DMR_VOICE_FRAMES; i++)
             memcpy(bits[i], silentBits, sizeof(ambeBits));
     }
 
+    if (aesKey != NULL)
+        dmrCrypt_aesKeystream(aesKey, mi, aesStream);
+
     for (int i = 0; i < DMR_VOICE_FRAMES; i++) {
-        if (key != NULL)
+        if (aesKey != NULL)
+            dmrCrypt_aesFrame(aesStream, pos * DMR_VOICE_FRAMES + i, bits[i]);
+        else if (key != NULL)
             dmrCrypt_frame(key, mi, pos * DMR_VOICE_FRAMES + i, bits[i]);
         else if (bp != 0)
             dmrCrypt_bpFrame(bp, bits[i]);
+        else if (hbpLen != 0)
+            dmrCrypt_hbpFrame(hbp, hbpLen, pos * DMR_VOICE_FRAMES + i, false,
+                              bits[i]);
         mbe_encodeAmbe3600x2450Frame(bits[i], frames[i]);
     }
     dmrVoice_pack(frames, speech);
@@ -703,10 +830,9 @@ bool dmrTxVoice_imbe(uint8_t *bits)
      * place (as DmrSpeech.c reads them) */
     static const uint8_t len[8] = { 23, 23, 23, 23, 15, 15, 15, 7 };
 
-    if (!imbe || !take(d, sizeof(codeBits), 1)) {
-        statUnderruns++;
+    /* P25 polls until this is false (OpMode_P25.cpp): not an underrun */
+    if (!imbe || !take(d, sizeof(codeBits), 1, LATE_POLL))
         return false;
-    }
     mbe_encodeImbe7200x4400Frame(d, fr);
     unsigned k = 0;
     for (unsigned i = 0; i < 8; i++)
@@ -724,7 +850,8 @@ bool dmrTxVoice_ambe49(uint8_t *bits, unsigned n)
     /* Static: the rtx thread calls this, and its stack is small */
     static ambeBits f[5];
 
-    if (n > 5 || codec != CODEC_AMBE2 || !take(f[0], sizeof(ambeBits), n)) {
+    if (n > 5 || codec != CODEC_AMBE2
+        || !take(f[0], sizeof(ambeBits), n, LATE_SILENCE)) {
         statUnderruns++;
         return false;
     }
@@ -741,7 +868,7 @@ bool dmrTxVoice_dstar(uint8_t bytes[9])
     static ambeBits d;
     static char fr[4][24];
 
-    if (codec != CODEC_DSTAR || !take(d, sizeof(ambeBits), 1)) {
+    if (codec != CODEC_DSTAR || !take(d, sizeof(ambeBits), 1, LATE_REPEAT)) {
         statUnderruns++;
         return false;
     }
@@ -809,6 +936,11 @@ bool dmrTxVoice_drained(void)
     return true;
 }
 
+void dmrTxVoice_setMicGain(int8_t steps)
+{
+    (void)steps;
+}
+
 bool dmrTxVoice_start(void)
 {
     return false;
@@ -847,14 +979,18 @@ bool dmrTxVoice_imbe(uint8_t *bits)
     return false;
 }
 
-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
-                      unsigned pos, uint8_t bp)
+bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
+                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
+                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen)
 {
     (void)speech;
     (void)key;
+    (void)aesKey;
     (void)mi;
     (void)pos;
     (void)bp;
+    (void)hbp;
+    (void)hbpLen;
     return false;
 }
 

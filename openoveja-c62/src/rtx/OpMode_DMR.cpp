@@ -663,7 +663,7 @@ static bool voxUpdate(const rtxStatus_t *rtx, bool busy)
 static bool txKeyed(const rtxStatus_t *rtx)
 {
     /* Transmit Off, or the TX timeout run out */
-    if (rtx_txBlocked(rtx->opStatus == TX)) {
+    if (rtx->txDisable || !dmrTx_bandAllowed(rtx->txFrequency)) {
 #ifdef CONFIG_VOX
         dmrTxVoxBlocked();
 #endif
@@ -842,7 +842,7 @@ static bool txBegin(const rtxStatus_t *rtx)
     txCall.dst = dmrTx_talkgroup(state.settings.dmrTxTg);
     txCall.src = dmrTx_radioId(state.settings.dmrTxId);
     txCc = dmrTx_colourCode(state.settings.dmrTxCc);
-    txSlots = dmrTx_slot(state.settings.dmrTxSlot ? 2 : 1);
+    txSlots = dmrTx_slot(1);
     txCall.slot = txSlots;
     /* A channel with a key: encrypted, from a new MI, never 0 */
     txEncrypted = channelKey(txKey, &txKeyId);
@@ -852,9 +852,9 @@ static bool txBegin(const rtxStatus_t *rtx)
     txAes = false;
     txBp = 0;
     txHbpLen = 0;
+#ifdef CONFIG_CHLIST
     if (!txEncrypted) {
         int ch = state_listChannel(OPMODE_DMR);
-#ifdef CONFIG_CHLIST
         uint8_t alg, kid, akey[32];
         size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
         if (chlist_channelKey(ci, KEYRING_PROTO_DMR, &alg, &kid, akey)
@@ -863,7 +863,6 @@ static bool txBegin(const rtxStatus_t *rtx)
             memcpy(txAesKey, akey, sizeof(txAesKey));
             txKeyId = kid;
         }
-#endif
         if (!txAes) {
             const struct keyringEntry *e =
                 keyring_find(KEYRING_PROTO_DMR, 0, ch);
@@ -878,6 +877,7 @@ static bool txBegin(const rtxStatus_t *rtx)
             }
         }
     }
+#endif
     txCall.privacy = txEncrypted || txAes || (txBp != 0) || (txHbpLen != 0);
     txCall.basic = !txEncrypted && !txAes && (txBp != 0 || txHbpLen != 0);
     txCall.hytera = !txEncrypted && !txAes && txBp == 0 && txHbpLen != 0;
@@ -1288,7 +1288,7 @@ void OpMode_DMR::update(rtxStatus_t *const rtx, const bool newCfg)
                  "%lu ms, decode %lu us on average",
                  (unsigned long)dropped, (unsigned long)late,
                  (unsigned long)delayMs, (unsigned long)decodeAvgUs);
-#ifdef PLATFORM_C62
+#if defined(PLATFORM_C62) && defined(CONFIG_DMR_SPEAKER_STATS)
         {
             uint32_t under, minQ, gap;
             csk6codec_speakerStats(&under, &minQ, &gap);

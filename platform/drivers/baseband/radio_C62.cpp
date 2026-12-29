@@ -310,6 +310,14 @@ void radio_enableTx()
 #ifndef CONFIG_DMR_TX
     if (radioMode == OPMODE_DMR)
         return;
+#else
+    /* DMR transmit: only in the amateur bands */
+    if (radioMode == OPMODE_DMR
+        && !((config->txFrequency >= 144000000u
+              && config->txFrequency <= 146000000u)
+             || (config->txFrequency >= 430000000u
+                 && config->txFrequency <= 440000000u)))
+        return;
 #endif
 
     /* NXDN and P25 are receive only too */

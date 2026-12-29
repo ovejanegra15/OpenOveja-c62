@@ -83,12 +83,22 @@ option(C62_TETRA_SPEECH "TETRA speech with OpenACELP" ON)
 option(C62_DMR "DMR receive mode" ON)
 # C62_NXDN: NXDN48 receive mode ("N" under key 5): who calls whom, the RAN.
 #   Receive only. OFF by default: -DC62_NXDN=ON. C62_P25: the same for P25 Phase 1 and Phase 2 (key 5, "P").
-option(C62_NXDN "NXDN receive mode" ON)
+option(C62_NXDN "NXDN receive mode" OFF)
 option(C62_P25 "P25 receive mode" ON)
 # C62_DMR_VOICE: play the speech of DMR, NXDN and P25 calls, decoded with
 #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
 #   if the image does not fit, build with -DC62_DMR_VOICE=OFF.
 option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" ON)
+# C62_DMR_TX: DMR transmit, in simplex: PTT in D mode sends a group call (a
+#   header, voice bursts from the microphone encoded with mbelib-neo's AMBE+2
+#   encoder, a terminator) to talkgroup C62_DMR_TX_TG from radio ID
+#   C62_DMR_TX_SRC on colour code C62_DMR_TX_CC, at the channel's frequency
+#   and power. Only in the amateur bands (144-146 and 430-440 MHz). Needs
+#   C62_DMR and C62_DMR_VOICE, else it sends silence.
+option(C62_DMR_TX "DMR transmit (simplex, one talkgroup)" ON)
+set(C62_DMR_TX_SRC 2143143 CACHE STRING "DMR transmit: this radio's ID")
+set(C62_DMR_TX_TG 214128 CACHE STRING "DMR transmit: talkgroup called")
+set(C62_DMR_TX_CC 12 CACHE STRING "DMR transmit: colour code (0 to 15)")
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
@@ -186,6 +196,15 @@ if(C62_DMR)
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
 endif()
+if(C62_DMR AND C62_DMR_TX)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTx.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrMod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTxVoice.c)
+  target_compile_definitions(app PRIVATE CONFIG_DMR_TX
+    C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG}
+    C62_DMR_TX_CC=${C62_DMR_TX_CC} C62_DMR_TX_TDMA_DIRECT=0)
+endif()
 if(C62_NXDN)
   target_sources(app PRIVATE
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
@@ -232,6 +251,18 @@ if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
       ${MBELIB_NEO}/pffft/src/pffft.c
       ${MBELIB_NEO}/pffft/src/pffft_common.c
       ${MBELIB_NEO}/openrtx_alloc.c)
+  # With DMR transmit, its AMBE+2 encoder too: the speech of the calls sent
+  if(C62_DMR_TX AND C62_DMR)
+    list(APPEND MBELIB_SOURCES
+        ${MBELIB_NEO}/src/ambe/ambe3600x2450_enc.c
+        ${MBELIB_NEO}/src/ambe/ambe3600x2400_enc.c
+        ${MBELIB_NEO}/src/ambe/ambe_encoder.c
+        ${MBELIB_NEO}/src/ambe/ambe_enc_search.c
+        ${MBELIB_NEO}/src/core/mbe_encoder.c
+        ${MBELIB_NEO}/src/core/mbe_speech_analysis.c
+        ${MBELIB_NEO}/src/core/mbe_tone_detect.c
+        ${MBELIB_NEO}/src/core/mbe_tone_fit.c)
+  endif()
   # Single precision (openrtx_float.h): doubles ran in software on the
   # single-precision FPU. Not PFFFT and the allocator, which need doubles
   set(MBELIB_DOUBLE_SOURCES
@@ -270,11 +301,16 @@ if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
   endif()
   target_include_directories(app PRIVATE ${MBELIB_NEO}/include)
   target_compile_definitions(app PRIVATE MBE_STATIC CONFIG_DMR_VOICE)
+  if(C62_DMR_TX AND C62_DMR)
+    target_compile_definitions(mbelib_neo PRIVATE MBE_OPENRTX_ENCODER)
+    target_compile_definitions(app PRIVATE CONFIG_DMR_TX_VOICE)
+  endif()
 endif()
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
                "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
+               "DMR TX ${C62_DMR_TX}, "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "

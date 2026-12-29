@@ -29,6 +29,20 @@ extern "C" {
 #ifndef C62_DMR_TX_SRC
 #define C62_DMR_TX_SRC 1
 #endif
+/* The colour code sent when the settings hold zero (0 to 15) */
+#ifndef C62_DMR_TX_CC
+#define C62_DMR_TX_CC 1
+#endif
+
+/**
+ * The amateur bands DMR is sent in: 144 to 146 MHz and 430 to 440 MHz
+ * (IARU Region 1). The transmitter is never keyed outside them.
+ */
+static inline bool dmrTx_bandAllowed(uint32_t hz)
+{
+    return (hz >= 144000000u && hz <= 146000000u)
+        || (hz >= 430000000u && hz <= 440000000u);
+}
 /*
  * C62_DMR_TX_TDMA_DIRECT: 1 sends the TDMA direct mode syncs of timeslot 1
  * or 2, for a radio whose channel is set to dual capacity direct mode (a
@@ -57,7 +71,8 @@ static inline uint32_t dmrTx_radioId(uint32_t setting)
 /** @return the colour code sent, from its setting (CC + 1, 0: CC1) */
 static inline uint8_t dmrTx_colourCode(uint8_t setting)
 {
-    return (setting != 0) ? (uint8_t)((setting - 1) & 0xf) : 1;
+    return (setting != 0) ? (uint8_t)((setting - 1) & 0xf)
+                          : (uint8_t)(C62_DMR_TX_CC & 0xf);
 }
 
 /**

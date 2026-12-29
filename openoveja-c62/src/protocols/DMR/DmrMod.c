@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -48,6 +48,8 @@ static int8_t symbol(uint8_t hi, uint8_t lo)
     return hi ? (int8_t)-v : v;
 }
 
+static void filter(struct dmrMod *m, const int8_t *s, int16_t *out);
+
 void dmrMod_period(struct dmrMod *m, const uint8_t *bits, int16_t *out)
 {
     int8_t s[8 + DMR_MOD_PERIOD_SYMBOLS];
@@ -58,6 +60,10 @@ void dmrMod_period(struct dmrMod *m, const uint8_t *bits, int16_t *out)
     /* Filler: PRBS9 dibits, which carry no sync */
     for (int k = BURST_SYMBOLS; k < DMR_MOD_PERIOD_SYMBOLS; k++) {
         uint8_t d[2];
+        if (m->pulsed) {
+            s[8 + k] = 0;
+            continue;
+        }
         for (int j = 0; j < 2; j++) {
             uint32_t b = ((m->prbs >> 8) ^ (m->prbs >> 4)) & 1;
             m->prbs = ((m->prbs << 1) | b) & 0x1ff;
@@ -66,7 +72,11 @@ void dmrMod_period(struct dmrMod *m, const uint8_t *bits, int16_t *out)
         s[8 + k] = symbol(d[0], d[1]);
     }
     memcpy(m->hist, &s[DMR_MOD_PERIOD_SYMBOLS], 8);
+    filter(m, s, out);
+}
 
+static void filter(struct dmrMod *m, const int8_t *s, int16_t *out)
+{
     /*
      * The symbols as impulses every 10 samples through the filter: output
      * sample n is input index n + 80, which the 9 symbols around it reach
