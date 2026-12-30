@@ -107,6 +107,18 @@ set(C62_DMR_TX_VHF_MIN 140000000 CACHE STRING "DMR transmit: VHF from, Hz")
 set(C62_DMR_TX_VHF_MAX 174000000 CACHE STRING "DMR transmit: VHF to, Hz")
 set(C62_DMR_TX_UHF_MIN 400000000 CACHE STRING "DMR transmit: UHF from, Hz")
 set(C62_DMR_TX_UHF_MAX 470000000 CACHE STRING "DMR transmit: UHF to, Hz")
+# C62_P25_TX: P25 Phase 1 transmit (C4FM), conventional: PTT in P mode sends
+#   a group call (header, LDU1 and LDU2 in turn, a terminator) to talkgroup
+#   C62_P25_TX_TG from radio ID C62_P25_TX_SRC on the NAC heard on the
+#   channel, else C62_P25_TX_NAC; the speech in IMBE with C62_DMR_VOICE, else
+#   silence. Within the frequencies of C62_DMR_TX_* above. Needs C62_P25,
+#   C62_DMR and C62_DMR_TX. The talkgroup is 1 to 65535. Not tested on air by
+#   its authors (super62): try it on a free frequency, at low power.
+option(C62_P25_TX "P25 transmit (conventional group call)" ON)
+set(C62_P25_TX_SRC 2143143 CACHE STRING "P25 transmit: this radio's ID")
+set(C62_P25_TX_TG 1 CACHE STRING "P25 transmit: talkgroup called (1-65535)")
+set(C62_P25_TX_NAC 0x293 CACHE STRING
+    "P25 transmit: NAC when none is heard on the channel")
 set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
 
 if(C62_WIDE_RX)
@@ -238,6 +250,14 @@ if(C62_P25)
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_P25.cpp)
   target_compile_definitions(app PRIVATE CONFIG_P25_RX)
 endif()
+if(C62_P25 AND C62_P25_TX AND C62_DMR AND C62_DMR_TX)
+  target_sources(app PRIVATE
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Mod.c
+    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/P25/P25Tx.c)
+  target_compile_definitions(app PRIVATE CONFIG_P25_TX
+    C62_P25_TX_TG=${C62_P25_TX_TG} C62_P25_TX_SRC=${C62_P25_TX_SRC}
+    C62_P25_TX_NAC=${C62_P25_TX_NAC})
+endif()
 if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
   # mbelib-neo's AMBE+2 and IMBE decoders and the FFT they use
   # (lib/mbelib-neo/README.OpenRTX): its allocations in PSRAM
@@ -272,6 +292,11 @@ if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
         ${MBELIB_NEO}/src/core/mbe_speech_analysis.c
         ${MBELIB_NEO}/src/core/mbe_tone_detect.c
         ${MBELIB_NEO}/src/core/mbe_tone_fit.c)
+    # With P25 transmit, the IMBE encoder too
+    if(C62_P25 AND C62_P25_TX)
+      list(APPEND MBELIB_SOURCES
+          ${MBELIB_NEO}/src/imbe/imbe7200x4400_enc.c)
+    endif()
   endif()
   # Single precision (openrtx_float.h): doubles ran in software on the
   # single-precision FPU. Not PFFFT and the allocator, which need doubles
@@ -314,13 +339,17 @@ if(C62_DMR_VOICE AND (C62_DMR OR C62_NXDN OR C62_P25))
   if(C62_DMR_TX AND C62_DMR)
     target_compile_definitions(mbelib_neo PRIVATE MBE_OPENRTX_ENCODER)
     target_compile_definitions(app PRIVATE CONFIG_DMR_TX_VOICE)
+    # Room for the IMBE encoder as well as the AMBE+2 one
+    if(C62_P25 AND C62_P25_TX)
+      target_compile_definitions(mbelib_neo PRIVATE MBE_OPENRTX_ENCODER_P25)
+    endif()
   endif()
 endif()
 
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
                "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
-               "DMR TX ${C62_DMR_TX}, "
+               "DMR TX ${C62_DMR_TX}, P25 TX ${C62_P25_TX}, "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "

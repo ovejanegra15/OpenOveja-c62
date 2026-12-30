@@ -327,6 +327,10 @@ void radio_enableTx()
 #ifndef CONFIG_P25_TX
     if (radioMode == OPMODE_P25)
         return;
+#else
+    /* P25 transmit: only in the bands the build allows */
+    if (radioMode == OPMODE_P25 && !dmrTx_bandAllowed(config->txFrequency))
+        return;
 #endif
 
     gpioDev_clear(&c62_bk4819_gpio, GPIO_VHF_RX_LNA);

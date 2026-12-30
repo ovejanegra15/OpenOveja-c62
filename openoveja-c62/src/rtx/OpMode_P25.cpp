@@ -45,6 +45,7 @@
 #include "protocols/DMR/DmrTxVoice.h"
 #include "protocols/M17/DSP.hpp"
 #include "protocols/P25/P25Mod.h"
+#include "protocols/DMR/DmrTx.h"
 #include "protocols/P25/P25Tx.h"
 #include "protocols/P25/P25Crypt.h"
 #include "core/aes.h"
@@ -779,7 +780,7 @@ static bool txByPtt; /* Keyed with PTT, not VOX */
 static bool txKeyed(const rtxStatus_t *rtx)
 {
     /* Transmit Off, or the TX timeout run out */
-    if (rtx_txBlocked(rtx->opStatus == TX)) {
+    if (rtx->txDisable || !dmrTx_bandAllowed(rtx->txFrequency)) {
 #ifdef CONFIG_VOX
         dmrTxVoxBlocked();
 #endif
@@ -818,8 +819,8 @@ static bool txBegin(const rtxStatus_t *rtx)
     p25Mod_init(&txMod, outer);
 
     txNac = rx.p1.nacKnown ? rx.p1.nac : (uint16_t)C62_P25_TX_NAC;
-    txTg = p25Tx_talkgroup(state.settings.p25TxTg);
-    txSrc = p25Tx_radioId(state.settings.p25TxId);
+    txTg = p25Tx_talkgroup(0);
+    txSrc = p25Tx_radioId(0);
 #ifdef CONFIG_CHLIST
     /* A list channel with its own (P25_CHANNEL(..., TX, tg, id)) */
     {

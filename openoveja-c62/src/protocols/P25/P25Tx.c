@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
+ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -175,6 +175,77 @@ void p25Tx_silence(uint8_t voice[P25_IMBE_BITS])
     };
     for (unsigned i = 0; i < P25_IMBE_BITS; i++)
         voice[i] = (uint8_t)((bytes[i / 8] >> (7 - i % 8)) & 1);
+}
+
+void p25TxSpeech_reset(struct p25TxSpeech *s)
+{
+    s->head = 0;
+    s->count = 0;
+    s->filling = true;
+    s->shortLdus = 0;
+}
+
+bool p25TxSpeech_full(const struct p25TxSpeech *s)
+{
+    return s->count >= P25_TX_SPEECH_MAX;
+}
+
+void p25TxSpeech_push(struct p25TxSpeech *s, const uint8_t bits[P25_IMBE_BITS])
+{
+    if (p25TxSpeech_full(s))
+        return;
+    uint8_t *f = s->frame[(s->head + s->count) % P25_TX_SPEECH_MAX];
+    memset(f, 0, P25_IMBE_BITS / 8);
+    for (unsigned i = 0; i < P25_IMBE_BITS; i++)
+        if (bits[i] & 1)
+            f[i / 8] |= (uint8_t)(0x80 >> (i % 8));
+    s->count++;
+}
+
+unsigned p25TxSpeech_ldu(struct p25TxSpeech *s, bool last,
+                         uint8_t voice[P25_LDU_VOICE][P25_IMBE_BITS])
+{
+    unsigned n;
+    unsigned first = 0; /* The first voice frame with speech */
+    unsigned want = P25_LDU_VOICE + (s->filling ? P25_TX_SPEECH_MARGIN : 0);
+    if (s->count >= want) {
+        n = P25_LDU_VOICE;
+        s->filling = false;
+    } else if (last) {
+        n = (s->count < P25_LDU_VOICE) ? s->count : P25_LDU_VOICE;
+    } else {
+        /* Short: silence first, the speech at the end, some kept back */
+        n = (s->count > P25_TX_SPEECH_MARGIN) ?
+                s->count - P25_TX_SPEECH_MARGIN :
+                0;
+        if (n > P25_LDU_VOICE)
+            n = P25_LDU_VOICE;
+        first = P25_LDU_VOICE - n;
+        /* Speech sent: from here on it must not stop, nine are enough */
+        s->filling = (n == 0);
+        if (n < P25_LDU_VOICE)
+            s->shortLdus++;
+    }
+    for (unsigned j = 0; j < P25_LDU_VOICE; j++) {
+        if (j < first || j >= first + n) {
+            p25Tx_silence(voice[j]);
+            continue;
+        }
+        const uint8_t *f = s->frame[s->head];
+        for (unsigned i = 0; i < P25_IMBE_BITS; i++)
+            voice[j][i] = (uint8_t)((f[i / 8] >> (7 - i % 8)) & 1);
+        s->head = (uint8_t)((s->head + 1) % P25_TX_SPEECH_MAX);
+        s->count--;
+    }
+    return n;
+}
+
+unsigned p25Tx_preamble(unsigned n, uint8_t *out)
+{
+    /* Dibit 01 is +3, 11 is -3 */
+    for (unsigned k = 0; k < n; k++)
+        out[k] = (k & 1) ? 3 : 1;
+    return n;
 }
 
 unsigned p25Tx_tdu(uint16_t nac, uint8_t *out)

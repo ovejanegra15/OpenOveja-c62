@@ -30,6 +30,10 @@ extern "C" {
 #ifndef C62_P25_TX_SRC
 #define C62_P25_TX_SRC 1
 #endif
+/* The NAC sent when none is heard on the channel */
+#ifndef C62_P25_TX_NAC
+#define C62_P25_TX_NAC 0x293
+#endif
 
 #define P25_TX_ID_MAX 16777215u /**< Largest 24-bit radio ID */
 
