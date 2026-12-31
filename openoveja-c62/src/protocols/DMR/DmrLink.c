@@ -192,6 +192,18 @@ static bool decodeInfo(const struct dmrBurst *b, uint8_t out[12])
     return dmrFec_bptc19696Decode(info, out);
 }
 
+#ifdef CONFIG_DMR_DATA_LOG
+/** The 196 information bits of a data burst, packed MSB first */
+static void packInfo(const struct dmrBurst *b, uint8_t out[25])
+{
+    memset(out, 0, 25);
+    for (unsigned i = 0; i < 196; i++) {
+        uint8_t bit = (i < 98) ? b->bits[INFO1 + i] : b->bits[INFO2 + i - 98];
+        out[i >> 3] |= (uint8_t)((bit & 1) << (7 - (i & 7)));
+    }
+}
+#endif
+
 /** Fill a call from a link control (9 bytes); false if not a voice call */
 static bool takeLc(struct dmrCall *c, const uint8_t lc[9])
 {
@@ -353,8 +365,13 @@ static void dataBurst(struct dmrLink *l, const struct dmrBurst *b,
     uint8_t info[12];
     bool infoOk = false;
 
+    memset(info, 0, sizeof(info));
     if (dt == DMR_DT_VOICE_LC_HEADER || dt == DMR_DT_TERMINATOR_LC
-        || dt == DMR_DT_CSBK || dt == DMR_DT_PI_HEADER)
+        || dt == DMR_DT_CSBK || dt == DMR_DT_PI_HEADER
+#ifdef CONFIG_DMR_DATA_LOG
+        || dt == DMR_DT_DATA_HEADER || dt == DMR_DT_RATE_12_DATA
+#endif
+        )
         infoOk = decodeInfo(b, info);
 
     switch (dt) {
@@ -413,6 +430,11 @@ static void dataBurst(struct dmrLink *l, const struct dmrBurst *b,
     ev.u.data.slot = slot;
     ev.u.data.colourCode = cc;
     ev.u.data.dataType = dt;
+#ifdef CONFIG_DMR_DATA_LOG
+    packInfo(b, ev.u.data.raw);
+    memcpy(ev.u.data.info, info, sizeof(info));
+    ev.u.data.infoOk = infoOk;
+#endif
     if (dt == DMR_DT_CSBK) {
         uint16_t crc = dmrFec_crcCcitt(info, 10) ^ MASK_CSBK;
         ev.u.data.crcOk = infoOk

@@ -117,6 +117,14 @@ struct dmrEvent {
             uint8_t csbko; /**< CSBK opcode, for DMR_DT_CSBK */
             uint8_t fid;   /**< Its feature set ID: 0 standard */
             bool crcOk;    /**< CSBK CRC passed */
+#ifdef CONFIG_DMR_DATA_LOG
+            /* For capturing short messages (CONFIG_DMR_DATA_LOG): the burst's
+             * 196 information bits packed, MSB first, and for a data header
+             * or a rate 1/2 block what the BPTC(196,96) decodes to */
+            uint8_t raw[25];
+            uint8_t info[12];
+            bool infoOk;
+#endif
         } data;
         struct {
             uint8_t slot;

@@ -482,6 +482,29 @@ static void onEvent(void *user, const struct dmrEvent *ev)
             break;
 
         case DMR_EV_DATA:
+#ifdef CONFIG_DMR_DATA_LOG
+            if (ev->u.data.dataType != DMR_DT_IDLE) {
+                char line[160];
+                unsigned n = (unsigned)snprintf(line, sizeof(line),
+                    "[dmrdata] t=%lu TS%u CC%u dt=%u ok=%u info=",
+                    (unsigned long)getTick(), (unsigned)ev->u.data.slot,
+                    (unsigned)ev->u.data.colourCode,
+                    (unsigned)ev->u.data.dataType,
+                    (unsigned)ev->u.data.infoOk);
+                for (unsigned i = 0; i < 12 && n + 3 < sizeof(line); i++)
+                    n += (unsigned)snprintf(line + n, sizeof(line) - n, "%02x",
+                                            ev->u.data.info[i]);
+                n += (unsigned)snprintf(line + n, sizeof(line) - n, " raw=");
+                for (unsigned i = 0; i < 25 && n + 3 < sizeof(line); i++)
+                    n += (unsigned)snprintf(line + n, sizeof(line) - n, "%02x",
+                                            ev->u.data.raw[i]);
+#ifdef __ZEPHYR__
+                printk("%s\n", line);
+#else
+                printf("%s\n", line);
+#endif
+            }
+#endif
             if (ev->u.data.dataType == DMR_DT_CSBK && ev->u.data.crcOk)
                 DLOG("dmr TS%u CC%u CSBK opcode %u", ev->u.data.slot,
                      ev->u.data.colourCode, ev->u.data.csbko);

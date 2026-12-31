@@ -114,6 +114,9 @@ set(C62_DMR_TX_UHF_MAX 470000000 CACHE STRING "DMR transmit: UHF to, Hz")
 #   silence. Within the frequencies of C62_DMR_TX_* above. Needs C62_P25,
 #   C62_DMR and C62_DMR_TX. The talkgroup is 1 to 65535. Not tested on air by
 #   its authors (super62): try it on a free frequency, at low power.
+# C62_DMR_DATA_LOG: print on the console, in hex, what is in the data bursts
+#   heard (a short message's header and blocks), to work out its format.
+option(C62_DMR_DATA_LOG "Print DMR data bursts on the console" ON)
 option(C62_P25_TX "P25 transmit (conventional group call)" ON)
 set(C62_P25_TX_SRC 2143143 CACHE STRING "P25 transmit: this radio's ID")
 set(C62_P25_TX_TG 1 CACHE STRING "P25 transmit: talkgroup called (1-65535)")
@@ -215,6 +218,9 @@ if(C62_DMR)
     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrCrypt.c
     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+  if(C62_DMR_DATA_LOG)
+    target_compile_definitions(app PRIVATE CONFIG_DMR_DATA_LOG)
+  endif()
 endif()
 if(C62_DMR AND C62_DMR_TX)
   target_sources(app PRIVATE
