@@ -105,6 +105,21 @@ void dmrSpeech_burstBp(uint8_t slot, const uint8_t *bits, const uint8_t *soft,
                        uint8_t keyIndex);
 
 /**
+ * A DMR voice burst descrambled with Hytera Basic Privacy (DmrCrypt.h)
+ * before it is played. An unusable key passes the burst through unmodified.
+ *
+ * @param slot: timeslot 1 or 2, 0 for a single transmitter.
+ * @param bits: the burst, 264 bits, one bit per byte, polarity applied.
+ * @param soft: each bit's reliability, or NULL.
+ * @param key: the key, most significant byte first.
+ * @param keyLen: 5, 16 or 32 bytes.
+ * @param pos: the burst in the superframe, 0 (A) to 5 (F).
+ */
+void dmrSpeech_burstHbp(uint8_t slot, const uint8_t *bits,
+                        const uint8_t *soft, const uint8_t *key,
+                        uint8_t keyLen, uint8_t pos);
+
+/**
  * Queue one P25 Phase 1 voice frame: IMBE, 144 bits with their FEC
  * (P25Link.h), decoded by mbelib-neo's IMBE decoder. Not saved as a call.
  *

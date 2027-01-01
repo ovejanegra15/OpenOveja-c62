@@ -114,9 +114,6 @@ mbe_openrtxReset(void) {
 }
 #else
 static MBE_THREAD_LOCAL struct ambe2450_dct_cache ambe2450_cache = {0};
-
-void mbe_openrtxReset(void) {
-}
 #endif
 
 /**

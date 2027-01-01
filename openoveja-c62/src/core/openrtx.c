@@ -26,6 +26,7 @@ void openovejac62_init()
     state.devStatus = STARTUP;
 
     #ifdef TARGET_C62
+    void platform_init_csk6(void);
     platform_init_csk6();    // Initialize low-level platform drivers for CSK6 (platform_init() name collision)
     #else
     platform_init();    // Initialize low-level platform drivers

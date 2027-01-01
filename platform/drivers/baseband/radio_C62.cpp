@@ -15,6 +15,9 @@
 #include <algorithm>
 #include <string>
 
+#ifdef CONFIG_DMR_TX
+#include "protocols/DMR/DmrTx.h"
+#endif
 #include "drivers/baseband/BK4819.h"
 #include "radioUtils.h"
 #ifdef C62_BASEBAND_DUMP
@@ -144,12 +147,13 @@ static uint16_t fmFields[ARRAY_SIZE(m17Fields)];
 
 /**
  * Digital modes receive through the flat, wide M17 audio path: M17, and
- * TETRA and DMR (receive only).
+ * TETRA, DMR, NXDN and P25 (receive only).
  */
 static bool flatMode(enum opmode mode)
 {
     return (mode == OPMODE_M17) || (mode == OPMODE_TETRA)
-        || (mode == OPMODE_DMR);
+        || (mode == OPMODE_DMR) || (mode == OPMODE_NXDN)
+        || (mode == OPMODE_P25);
 }
 
 /**
@@ -308,6 +312,24 @@ void radio_enableTx()
     /* DMR is receive only: the transmitter never keys up in this mode */
 #ifndef CONFIG_DMR_TX
     if (radioMode == OPMODE_DMR)
+        return;
+#else
+    /* DMR transmit: only in the bands the build allows */
+    if (radioMode == OPMODE_DMR && !dmrTx_bandAllowed(config->txFrequency))
+        return;
+#endif
+
+    /* NXDN and P25 are receive only too */
+#ifndef CONFIG_NXDN_TX
+    if (radioMode == OPMODE_NXDN)
+        return;
+#endif
+#ifndef CONFIG_P25_TX
+    if (radioMode == OPMODE_P25)
+        return;
+#else
+    /* P25 transmit: only in the bands the build allows */
+    if (radioMode == OPMODE_P25 && !dmrTx_bandAllowed(config->txFrequency))
         return;
 #endif
 

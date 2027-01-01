@@ -12,6 +12,11 @@
 #include "protocols/DMR/DmrAlias.h"
 #include "protocols/DMR/DmrDemod.h"
 
+/* The data bursts carry what they hold: for the short messages or the log */
+#if defined(CONFIG_DMR_DATA_LOG) || defined(CONFIG_DMR_SMS)
+#define DMR_DATA_INFO 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -115,7 +120,16 @@ struct dmrEvent {
             uint8_t colourCode;
             uint8_t dataType;
             uint8_t csbko; /**< CSBK opcode, for DMR_DT_CSBK */
+            uint8_t fid;   /**< Its feature set ID: 0 standard */
             bool crcOk;    /**< CSBK CRC passed */
+#ifdef DMR_DATA_INFO
+            /* For capturing short messages (CONFIG_DMR_DATA_LOG): the burst's
+             * 196 information bits packed, MSB first, and for a data header
+             * or a rate 1/2 block what the BPTC(196,96) decodes to */
+            uint8_t raw[25];
+            uint8_t info[12];
+            bool infoOk;
+#endif
         } data;
         struct {
             uint8_t slot;
@@ -153,6 +167,7 @@ struct dmrLinkSlot {
     uint8_t alg;         /**< PI header algorithm */
     uint8_t keyId;       /**< PI header key ID */
     uint32_t mi;
+    uint32_t miAt;       /**< Sample count of the superframe mi is for */
     struct dmrAlias alias; /**< Talker alias of the call, so far */
     bool active;         /**< A call is on */
     uint32_t lastActive; /**< Burst index of the call's last burst */

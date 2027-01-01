@@ -1335,6 +1335,16 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
         case OPMODE_DMR:
             gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          DMR");
             break;
+#ifdef CONFIG_NXDN_RX
+        case OPMODE_NXDN:
+            gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          NXDN");
+            break;
+#endif
+#ifdef CONFIG_P25_RX
+        case OPMODE_P25:
+            gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          P25");
+            break;
+#endif
 #ifdef CONFIG_M17
         case OPMODE_M17:
             gfx_print(pos_2, layout.top_font, TEXT_ALIGN_CENTER, color_white, "          M17");

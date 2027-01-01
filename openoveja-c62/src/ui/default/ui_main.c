@@ -15,6 +15,15 @@
 #include "core/utils.h"
 #include "ui/utils.h"
 #include "core/messages.h"
+#ifdef CONFIG_DMR_RX
+#include "protocols/DMR/DmrStatus.h"
+#endif
+#ifdef CONFIG_NXDN_RX
+#include "protocols/NXDN/NxdnStatus.h"
+#endif
+#ifdef CONFIG_P25_RX
+#include "protocols/P25/P25Status.h"
+#endif
 #ifdef CONFIG_TETRA
 #include "protocols/TETRA/TetraStatus.h"
 
@@ -240,6 +249,241 @@ static void _ui_drawTetraLine1(ui_state_t *ui_state)
 }
 #endif
 
+#if defined(CONFIG_DMR_RX) || defined(CONFIG_NXDN_RX) || defined(CONFIG_P25_RX)
+/**
+ * Draw a symbol at the left of a line and centre a text on the line.
+ */
+static void _ui_digiPrintWithSymbol(point_t pos, symbolSize_t symSize,
+                                   symbol_t symbol, fontSize_t font,
+                                   const char *text)
+{
+    gfx_drawSymbol(pos, symSize, TEXT_ALIGN_LEFT, color_white, symbol);
+    gfx_print(pos, font, TEXT_ALIGN_CENTER, color_white, "%s", text);
+}
+
+#endif
+
+#ifdef CONFIG_DMR_RX
+/**
+ * The DMR call to show, if any.
+ *
+ * @param ds: destination for the DMR status, static: the UI stack is small.
+ * @return the call to show, or NULL; points into ds.
+ */
+static const struct dmrStatusCall *_ui_dmrCall(struct dmrStatus *ds)
+{
+    dmr_getStatus(ds);
+    return dmr_shownCall(ds, getTick());
+}
+
+/**
+ * DMR receive: during a call the talking radio, the talkgroup or radio called
+ * and the timeslot, else what the receiver has locked to.
+ */
+static void _ui_drawDmrInfo(void)
+{
+    static struct dmrStatus ds;
+    const struct dmrStatusCall *sc = _ui_dmrCall(&ds);
+    char a[32], b[32];
+
+    if (sc != NULL) {
+        const struct dmrCall *c = &sc->call;
+
+        // Talking radio
+        if (c->ids)
+            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
+                               SYMBOL_CALL_MADE, layout.line1_font, a);
+
+        // Called talkgroup or radio
+        if (c->ids)
+            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
+                     (unsigned long) c->dst);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
+                               SYMBOL_CALL_RECEIVED, layout.line2_font, a);
+
+        // Timeslot and colour code
+        if (c->slot != 0)
+            snprintf(a, sizeof(a), "TS%u CC%u", (unsigned) c->slot,
+                     (unsigned) c->colourCode);
+        else
+            snprintf(a, sizeof(a), "Simplex CC%u", (unsigned) c->colourCode);
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", a);
+
+        // Encrypted, the talker alias, or the call's state
+        if (c->encrypted) {
+            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
+                                   SYMBOL_LOCK, layout.line4_font, "encrypted");
+        } else if (c->slot <= 2 && ds.alias[c->slot][0] != '\0') {
+            snprintf(b, sizeof(b), "%.20s", ds.alias[c->slot]);
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s", b);
+        } else {
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s", sc->active ? "voice" : "ended");
+        }
+        return;
+    }
+
+    if (!ds.locked) {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "D searching");
+        return;
+    }
+
+    // Locked to a signal, no call
+    const char *who = (ds.sync == DMR_SYNC_BS)    ? "repeater" :
+                      (ds.sync == DMR_SYNC_MS)    ? "mobile" :
+                      (ds.sync == DMR_SYNC_TDMA1) ? "direct TS1" :
+                      (ds.sync == DMR_SYNC_TDMA2) ? "direct TS2" :
+                                                    "signal";
+    if (ds.ccKnown)
+        snprintf(a, sizeof(a), "D %s CC%u", who, (unsigned) ds.colourCode);
+    else
+        snprintf(a, sizeof(a), "D %s", who);
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", a);
+}
+#endif
+
+#ifdef CONFIG_NXDN_RX
+/**
+ * NXDN receive: during a call the talking unit, the group or unit called, the
+ * RAN and what is known of its cipher, else what the receiver has locked to.
+ */
+static void _ui_drawNxdnInfo(void)
+{
+    static struct nxdnStatus ns;
+    char a[32];
+
+    nxdn_getStatus(&ns);
+    const struct nxdnStatusCall *sc = nxdn_shownCall(&ns, getTick());
+
+    if (sc != NULL) {
+        const struct nxdnCall *c = &sc->call;
+
+        if (c->ids)
+            snprintf(a, sizeof(a), "%u", (unsigned) c->src);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
+                                SYMBOL_CALL_MADE, layout.line1_font, a);
+
+        if (c->ids)
+            snprintf(a, sizeof(a), "%s%u", c->group ? "TG " : "",
+                     (unsigned) c->dst);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
+                                SYMBOL_CALL_RECEIVED, layout.line2_font, a);
+
+        if (c->ranKnown)
+            snprintf(a, sizeof(a), "RAN %u", (unsigned) c->ran);
+        else
+            snprintf(a, sizeof(a), "RAN -");
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", a);
+
+        if (c->cipher == NXDN_CIPHER_DES || c->cipher == NXDN_CIPHER_AES) {
+            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
+                                    SYMBOL_LOCK, layout.line4_font, "encrypted");
+        } else {
+            const char *st = c->emergency                       ? "EMERGENCY" :
+                             (c->cipher == NXDN_CIPHER_SCRAMBLER) ? "scrambled" :
+                             sc->active                         ? "voice" :
+                                                                  "ended";
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s", st);
+        }
+        return;
+    }
+
+    if (!ns.locked) {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "N searching");
+        return;
+    }
+
+    if (ns.control)
+        snprintf(a, sizeof(a), "N control channel");
+    else if (ns.ranKnown)
+        snprintf(a, sizeof(a), "N RAN %u", (unsigned) ns.ran);
+    else
+        snprintf(a, sizeof(a), "N locked");
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", a);
+}
+#endif
+
+#ifdef CONFIG_P25_RX
+/**
+ * P25 receive: during a call the talking unit, the talkgroup or unit called,
+ * the NAC, and whether it is encrypted, else what the receiver has locked to.
+ */
+static void _ui_drawP25Info(void)
+{
+    static struct p25Status ps;
+    char a[32];
+
+    p25_getStatus(&ps);
+    const struct p25StatusCall *sc = p25_shownCall(&ps, getTick());
+
+    if (sc != NULL) {
+        const struct p25Call *c = &sc->call;
+
+        if (c->ids)
+            snprintf(a, sizeof(a), "%lu", (unsigned long) c->src);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line1_pos, layout.line1_symbol_size,
+                                SYMBOL_CALL_MADE, layout.line1_font, a);
+
+        if (c->ids || c->dstKnown)
+            snprintf(a, sizeof(a), "%s%lu", c->group ? "TG " : "",
+                     (unsigned long) c->dst);
+        else
+            snprintf(a, sizeof(a), "-");
+        _ui_digiPrintWithSymbol(layout.line2_pos, layout.line2_symbol_size,
+                                SYMBOL_CALL_RECEIVED, layout.line2_font, a);
+
+        snprintf(a, sizeof(a), "NAC %03X", (unsigned) c->nac);
+        gfx_print(layout.line3_pos, layout.line3_font, TEXT_ALIGN_CENTER,
+                  color_white, "%s", a);
+
+        if (c->encKnown && c->encrypted) {
+            _ui_digiPrintWithSymbol(layout.line4_pos, layout.line4_symbol_size,
+                                    SYMBOL_LOCK, layout.line4_font, "encrypted");
+        } else {
+            gfx_print(layout.line4_pos, layout.line4_font, TEXT_ALIGN_CENTER,
+                      color_white, "%s",
+                      c->emergency ? "EMERGENCY" :
+                      sc->active   ? "voice"     : "ended");
+        }
+        return;
+    }
+
+    if (!ps.locked) {
+        gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+                  color_white, "P searching");
+        return;
+    }
+
+    if (ps.control)
+        snprintf(a, sizeof(a), "P control channel");
+    else if (ps.nacKnown)
+        snprintf(a, sizeof(a), "P NAC %03X", (unsigned) ps.nac);
+    else
+        snprintf(a, sizeof(a), "P locked");
+    gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
+              color_white, "%s", a);
+}
+#endif
+
 /**
  * Check whether the current mode shows a call instead of the frequency.
  */
@@ -255,6 +499,26 @@ static bool _ui_callShown(void)
         struct tetraStatus ts;
         tetra_getStatus(&ts);
         return _ui_tetraCallShown(&ts);
+    }
+#endif
+#ifdef CONFIG_DMR_RX
+    if (last_state.channel.mode == OPMODE_DMR) {
+        static struct dmrStatus ds;
+        return _ui_dmrCall(&ds) != NULL;
+    }
+#endif
+#ifdef CONFIG_NXDN_RX
+    if (last_state.channel.mode == OPMODE_NXDN) {
+        static struct nxdnStatus ns;
+        nxdn_getStatus(&ns);
+        return nxdn_shownCall(&ns, getTick()) != NULL;
+    }
+#endif
+#ifdef CONFIG_P25_RX
+    if (last_state.channel.mode == OPMODE_P25) {
+        static struct p25Status ps;
+        p25_getStatus(&ps);
+        return p25_shownCall(&ps, getTick()) != NULL;
     }
 #endif
     return false;
@@ -382,10 +646,29 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
             break;
 
         case OPMODE_DMR:
+            #ifdef CONFIG_DMR_RX
+            (void) ui_state;
+            _ui_drawDmrInfo();
+            #else
             // Print talkgroup
             gfx_print(layout.line2_pos, layout.line2_font, TEXT_ALIGN_CENTER,
                     color_white, "DMR TG%s", "");
+            #endif
             break;
+
+        #ifdef CONFIG_NXDN_RX
+        case OPMODE_NXDN:
+            (void) ui_state;
+            _ui_drawNxdnInfo();
+            break;
+        #endif
+
+        #ifdef CONFIG_P25_RX
+        case OPMODE_P25:
+            (void) ui_state;
+            _ui_drawP25Info();
+            break;
+        #endif
 
         #ifdef CONFIG_M17
         case OPMODE_M17:
@@ -598,6 +881,12 @@ void _ui_drawMainBottom()
                            true,
                            yellow_fab413);
             break;
+        #ifdef CONFIG_NXDN_RX
+        case OPMODE_NXDN:
+        #endif
+        #ifdef CONFIG_P25_RX
+        case OPMODE_P25:
+        #endif
         case OPMODE_DMR:
             gfx_drawSmeterLevel(meter_pos,
                                 meter_width,

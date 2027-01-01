@@ -13,6 +13,15 @@
 #ifdef CONFIG_TETRA
 #include "rtx/OpMode_TETRA.hpp"
 #endif
+#ifdef CONFIG_DMR_RX
+#include "rtx/OpMode_DMR.hpp"
+#endif
+#ifdef CONFIG_NXDN_RX
+#include "rtx/OpMode_NXDN.hpp"
+#endif
+#ifdef CONFIG_P25_RX
+#include "rtx/OpMode_P25.hpp"
+#endif
 
 static pthread_mutex_t   *cfgMutex;     // Mutex for incoming config messages
 static const rtxStatus_t *newCnf;       // Pointer for incoming config messages
@@ -28,6 +37,15 @@ static OpMode_M17 m17Mode;              // M17 mode handler
 #endif
 #ifdef CONFIG_TETRA
 static OpMode_TETRA tetraMode;          // TETRA mode handler
+#endif
+#ifdef CONFIG_DMR_RX
+static OpMode_DMR dmrMode;              // DMR receive mode handler
+#endif
+#ifdef CONFIG_NXDN_RX
+static OpMode_NXDN nxdnMode;            // NXDN receive mode handler
+#endif
+#ifdef CONFIG_P25_RX
+static OpMode_P25 p25Mode;              // P25 receive mode handler
 #endif
 
 
@@ -154,6 +172,15 @@ void rtx_task()
                 #endif
                 #ifdef CONFIG_TETRA
                 case OPMODE_TETRA: currMode = &tetraMode; break;
+                #endif
+                #ifdef CONFIG_DMR_RX
+                case OPMODE_DMR:   currMode = &dmrMode;   break;
+                #endif
+                #ifdef CONFIG_NXDN_RX
+                case OPMODE_NXDN:  currMode = &nxdnMode;  break;
+                #endif
+                #ifdef CONFIG_P25_RX
+                case OPMODE_P25:   currMode = &p25Mode;   break;
                 #endif
                 default:   currMode = &noMode;
             }

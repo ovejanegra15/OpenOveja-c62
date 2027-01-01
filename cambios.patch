@@ -1,0 +1,979 @@
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/include/core/roger_beep.h base5/openoveja-c62/include/core/roger_beep.h
+--- a/openoveja-c62/include/core/roger_beep.h	1970-01-01 00:00:00.000000000 +0000
++++ b/openoveja-c62/include/core/roger_beep.h	2026-12-29 09:14:09.263874353 +0000
+@@ -0,0 +1,132 @@
++/*
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
++ *
++ * SPDX-License-Identifier: GPL-3.0-or-later
++ */
++
++#ifndef ROGER_BEEP_H
++#define ROGER_BEEP_H
++
++#include <stddef.h>
++#include <stdint.h>
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * Roger beeps: the tones sent at the end of an FM transmission, in several
++ * styles. Style 0 is off. The radio plays them with a tone generator that
++ * it adds to the transmitted audio.
++ *
++ * Talk permit tones: heard in the radio's own speaker when PTT is pressed,
++ * before the transmitter keys up, as on Motorola radios. Not transmitted.
++ */
++
++/** Styles, 0 (off) included */
++#define ROGER_BEEP_STYLES 9
++
++/** Talk permit styles, 0 (off) included */
++#define TALK_PERMIT_STYLES 7
++
++/** Sample rate of talkPermit_render(), Hz */
++#define TALK_PERMIT_RATE 8000
++
++/** Samples of the longest talk permit tone */
++#define TALK_PERMIT_MAX_SAMPLES (TALK_PERMIT_RATE * 3 / 10)
++
++/**
++ * Turn the transmit tone on at a frequency, or off.
++ *
++ * @param hz: frequency, Hz; 0 for off.
++ */
++typedef void (*rogerBeepTone)(uint16_t hz);
++
++/**
++ * @param style: 0 to ROGER_BEEP_STYLES - 1.
++ * @return the style's name, for the menu.
++ */
++const char *rogerBeep_name(uint8_t style);
++
++/**
++ * Play a style, blocking until it ends; the tone is off afterwards.
++ *
++ * @param style: 0 (nothing) to ROGER_BEEP_STYLES - 1.
++ * @param tone: sets the transmit tone.
++ */
++void rogerBeep_play(uint8_t style, rogerBeepTone tone);
++
++/** Longest roger beep, samples at TALK_PERMIT_RATE (Morse K: 0.54 s) */
++#define ROGER_BEEP_MAX_SAMPLES (TALK_PERMIT_RATE * 6 / 10)
++
++/**
++ * Render a roger beep as audio samples, TALK_PERMIT_RATE per second, for a
++ * transmission that carries it as sound (DMR) rather than with the tone
++ * generator.
++ *
++ * @param style: 0 (nothing) to ROGER_BEEP_STYLES - 1.
++ * @param out: destination.
++ * @param max: room in out, samples.
++ * @return the number of samples written.
++ */
++size_t rogerBeep_render(uint8_t style, int16_t *out, size_t max);
++
++/** Longest roger beep in 20 ms frames (Morse K: 0.54 s) */
++#define ROGER_BEEP_MAX_FRAMES 30
++
++/**
++ * A roger beep as one tone per 20 ms frame, for a vocoder that sends tones
++ * as tone frames (DMR's AMBE+2): the frequency sounding at the middle of
++ * each frame.
++ *
++ * @param style: 0 (nothing) to ROGER_BEEP_STYLES - 1.
++ * @param hz: destination, one frequency per frame, 0 for silence.
++ * @param max: room in hz, frames.
++ * @return the number of frames written.
++ */
++size_t rogerBeep_frames(uint8_t style, uint16_t *hz, size_t max);
++
++/**
++ * @param style: 0 to TALK_PERMIT_STYLES - 1.
++ * @return the talk permit style's name, for the menu.
++ */
++const char *talkPermit_name(uint8_t style);
++
++/**
++ * Render a talk permit tone as audio samples, TALK_PERMIT_RATE per second.
++ *
++ * @param style: 0 (nothing) to TALK_PERMIT_STYLES - 1.
++ * @param out: destination.
++ * @param max: room in out, samples.
++ * @return the number of samples written, 0 for none.
++ */
++size_t talkPermit_render(uint8_t style, int16_t *out, size_t max);
++
++/**
++ * Play a talk permit tone in the radio's own speaker, blocking until it
++ * ends: before the transmitter keys up.
++ *
++ * @param style: 0 (nothing) to TALK_PERMIT_STYLES - 1.
++ */
++void talkPermit_playLocal(uint8_t style);
++
++/**
++ * Play a talk permit tone in the speaker, quietly, blocking until it ends:
++ * a preview in the menu.
++ * @param style: 0 (nothing) to TALK_PERMIT_STYLES - 1.
++ */
++void talkPermit_preview(uint8_t style, bool (*stop)(void));
++
++/**
++ * Play a roger beep in the speaker, quietly, blocking until it ends: a
++ * preview in the menu (it is not transmitted).
++ * @param style: 0 (nothing) to ROGER_BEEP_STYLES - 1.
++ */
++void rogerBeep_preview(uint8_t style, bool (*stop)(void));
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* ROGER_BEEP_H */
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/include/protocols/DMR/DmrTx.h base5/openoveja-c62/include/protocols/DMR/DmrTx.h
+--- a/openoveja-c62/include/protocols/DMR/DmrTx.h	2026-12-27 13:56:15.786264482 +0000
++++ b/openoveja-c62/include/protocols/DMR/DmrTx.h	2026-12-28 15:54:00.231624380 +0000
+@@ -29,6 +29,20 @@
+ #ifndef C62_DMR_TX_SRC
+ #define C62_DMR_TX_SRC 1
+ #endif
++/* The colour code sent when the settings hold zero (0 to 15) */
++#ifndef C62_DMR_TX_CC
++#define C62_DMR_TX_CC 1
++#endif
++
++/**
++ * The amateur bands DMR is sent in: 144 to 146 MHz and 430 to 440 MHz
++ * (IARU Region 1). The transmitter is never keyed outside them.
++ */
++static inline bool dmrTx_bandAllowed(uint32_t hz)
++{
++    return (hz >= 144000000u && hz <= 146000000u)
++        || (hz >= 430000000u && hz <= 440000000u);
++}
+ /*
+  * C62_DMR_TX_TDMA_DIRECT: 1 sends the TDMA direct mode syncs of timeslot 1
+  * or 2, for a radio whose channel is set to dual capacity direct mode (a
+@@ -57,7 +71,8 @@
+ /** @return the colour code sent, from its setting (CC + 1, 0: CC1) */
+ static inline uint8_t dmrTx_colourCode(uint8_t setting)
+ {
+-    return (setting != 0) ? (uint8_t)((setting - 1) & 0xf) : 1;
++    return (setting != 0) ? (uint8_t)((setting - 1) & 0xf)
++                          : (uint8_t)(C62_DMR_TX_CC & 0xf);
+ }
+ 
+ /**
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/src/protocols/DMR/DmrMod.c base5/openoveja-c62/src/protocols/DMR/DmrMod.c
+--- a/openoveja-c62/src/protocols/DMR/DmrMod.c	2026-12-27 13:56:15.793658356 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrMod.c	2026-12-28 06:45:34.574878508 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -48,6 +48,8 @@
+     return hi ? (int8_t)-v : v;
+ }
+ 
++static void filter(struct dmrMod *m, const int8_t *s, int16_t *out);
++
+ void dmrMod_period(struct dmrMod *m, const uint8_t *bits, int16_t *out)
+ {
+     int8_t s[8 + DMR_MOD_PERIOD_SYMBOLS];
+@@ -58,6 +60,10 @@
+     /* Filler: PRBS9 dibits, which carry no sync */
+     for (int k = BURST_SYMBOLS; k < DMR_MOD_PERIOD_SYMBOLS; k++) {
+         uint8_t d[2];
++        if (m->pulsed) {
++            s[8 + k] = 0;
++            continue;
++        }
+         for (int j = 0; j < 2; j++) {
+             uint32_t b = ((m->prbs >> 8) ^ (m->prbs >> 4)) & 1;
+             m->prbs = ((m->prbs << 1) | b) & 0x1ff;
+@@ -66,7 +72,11 @@
+         s[8 + k] = symbol(d[0], d[1]);
+     }
+     memcpy(m->hist, &s[DMR_MOD_PERIOD_SYMBOLS], 8);
++    filter(m, s, out);
++}
+ 
++static void filter(struct dmrMod *m, const int8_t *s, int16_t *out)
++{
+     /*
+      * The symbols as impulses every 10 samples through the filter: output
+      * sample n is input index n + 80, which the 9 symbols around it reach
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/src/protocols/DMR/DmrTx.c base5/openoveja-c62/src/protocols/DMR/DmrTx.c
+--- a/openoveja-c62/src/protocols/DMR/DmrTx.c	2026-12-27 13:56:15.793786481 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrTx.c	2026-12-28 06:45:34.574401496 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -9,9 +9,16 @@
+ #include "protocols/DMR/DmrLink.h"
+ #include "protocols/DMR/DmrTx.h"
+ 
+-/* Mobile station syncs (ETSI TS 102 361-1, 9.1.1): data is voice inverted */
++/*
++ * Syncs (ETSI TS 102 361-1, 9.1.1 and 9.1.2): data is voice inverted.
++ * Mobile station sourced, for simplex without a timeslot, and TDMA direct
++ * mode timeslot 1 and 2 (the same values as DmrDemod.c's search table, and
++ * dsd-neo / dsd-fme / MMDVM).
++ */
+ #define MS_VOICE_SYNC 0x7F7D5DD57DFDull
+-#define MS_DATA_SYNC (MS_VOICE_SYNC ^ 0xAAAAAAAAAAAAull)
++#define TS1_VOICE_SYNC 0x5D577F7757FFull
++#define TS2_VOICE_SYNC 0x7DFFD5F55D5Full
++#define DATA_OF(v) ((v) ^ 0xAAAAAAAAAAAAull)
+ 
+ /* LC CRC masks of the header and terminator (9.3.7) */
+ #define MASK_HEADER 0x96
+@@ -26,6 +33,13 @@
+     0xB9, 0xE8, 0x81, 0x52, 0x61, 0x73, 0x00, 0x2A, 0x6B,
+ };
+ 
++static uint64_t syncFor(unsigned slot, bool voice)
++{
++    uint64_t v = (slot == 1) ? TS1_VOICE_SYNC :
++                 (slot == 2) ? TS2_VOICE_SYNC : MS_VOICE_SYNC;
++    return voice ? v : DATA_OF(v);
++}
++
+ static void put(uint8_t *bits, uint64_t value, unsigned n)
+ {
+     for (unsigned i = 0; i < n; i++)
+@@ -39,7 +53,7 @@
+     /* A privacy call is Motorola's (FID 0x10), as a MOTOTRBO R7 sends Basic
+      * Privacy on a simplex channel: with FID 0 it accepts the call but plays
+      * nothing */
+-    lc[1] = c->privacy ? 0x10 : 0;
++    lc[1] = !c->privacy ? 0 : c->hytera ? 0x68 : 0x10;
+     lc[2] = c->privacy ? DMR_OPT_PRIVACY : 0;
+     lc[3] = (uint8_t)(c->dst >> 16);
+     lc[4] = (uint8_t)(c->dst >> 8);
+@@ -69,7 +83,7 @@
+         dmrFec_golay2087Encode((uint8_t)((cc & 0xf) << 4 | (dataType & 0xf)));
+     memcpy(&bits[0], &coded[0], 98);
+     put(&bits[98], slotType >> 10, 10);
+-    put(&bits[108], MS_DATA_SYNC, 48);
++    put(&bits[108], syncFor(call->slot, false), 48);
+     put(&bits[156], slotType & 0x3ff, 10);
+     memcpy(&bits[166], &coded[98], 98);
+ }
+@@ -84,7 +98,7 @@
+     memcpy(&bits[156], &speech[108], 108);
+ 
+     if (n == 0) {
+-        put(&bits[108], MS_VOICE_SYNC, 48);
++        put(&bits[108], syncFor(call->slot, true), 48);
+         return;
+     }
+ 
+@@ -105,7 +119,7 @@
+ }
+ 
+ void dmrTx_piBurst(uint8_t *bits, uint8_t cc, uint8_t alg, uint8_t keyId,
+-                   uint32_t mi, uint32_t dst)
++                   uint32_t mi, uint32_t dst, uint8_t slot)
+ {
+     uint8_t info[12];
+     uint8_t coded[196];
+@@ -129,7 +143,7 @@
+         dmrFec_golay2087Encode((uint8_t)((cc & 0xf) << 4 | DMR_DT_PI_HEADER));
+     memcpy(&bits[0], &coded[0], 98);
+     put(&bits[98], slotType >> 10, 10);
+-    put(&bits[108], MS_DATA_SYNC, 48);
++    put(&bits[108], syncFor(slot, false), 48);
+     put(&bits[156], slotType & 0x3ff, 10);
+     memcpy(&bits[166], &coded[98], 98);
+ }
+@@ -141,3 +155,68 @@
+         speech[i] = (uint8_t)((silenceFrame[k / 8] >> (7 - k % 8)) & 1);
+     }
+ }
++
++void dmrTxSpeech_reset(struct dmrTxSpeech *s)
++{
++    s->head = 0;
++    s->count = 0;
++    s->filling = true;
++    s->shortBursts = 0;
++    s->silentFrames = 0;
++}
++
++bool dmrTxSpeech_full(const struct dmrTxSpeech *s)
++{
++    return s->count >= DMR_TX_SPEECH_MAX;
++}
++
++void dmrTxSpeech_push(struct dmrTxSpeech *s,
++                      const uint8_t bits[DMR_TX_AMBE_BITS])
++{
++    if (dmrTxSpeech_full(s))
++        return;
++    uint8_t *f = s->frame[(s->head + s->count) % DMR_TX_SPEECH_MAX];
++    for (unsigned i = 0; i < DMR_TX_AMBE_BITS; i++)
++        f[i] = bits[i] & 1;
++    s->count++;
++}
++
++unsigned dmrTxSpeech_burst(struct dmrTxSpeech *s, bool last,
++                           const uint8_t silent[DMR_TX_AMBE_BITS],
++                           uint8_t out[DMR_TX_BURST_FRAMES][DMR_TX_AMBE_BITS])
++{
++    unsigned n;
++    unsigned first = 0; /* The first frame with speech */
++    unsigned want =
++        DMR_TX_BURST_FRAMES + (s->filling ? DMR_TX_SPEECH_MARGIN : 0);
++    if (s->count >= want) {
++        n = DMR_TX_BURST_FRAMES;
++        s->filling = false;
++    } else if (last) {
++        n = (s->count < DMR_TX_BURST_FRAMES) ? s->count : DMR_TX_BURST_FRAMES;
++    } else {
++        /* Short: silence first, the speech at the end, some kept back */
++        n = (s->count > DMR_TX_SPEECH_MARGIN) ?
++                s->count - DMR_TX_SPEECH_MARGIN :
++                0;
++        if (n > DMR_TX_BURST_FRAMES)
++            n = DMR_TX_BURST_FRAMES;
++        first = DMR_TX_BURST_FRAMES - n;
++        /* Speech sent: from here on it must not stop, a margin is enough */
++        s->filling = (n == 0);
++        if (n < DMR_TX_BURST_FRAMES) {
++            s->shortBursts++;
++            s->silentFrames += (uint16_t)(DMR_TX_BURST_FRAMES - n);
++        }
++    }
++    for (unsigned j = 0; j < DMR_TX_BURST_FRAMES; j++) {
++        if (j < first || j >= first + n) {
++            memcpy(out[j], silent, DMR_TX_AMBE_BITS);
++            continue;
++        }
++        memcpy(out[j], s->frame[s->head], DMR_TX_AMBE_BITS);
++        s->head = (uint8_t)((s->head + 1) % DMR_TX_SPEECH_MAX);
++        s->count--;
++    }
++    return n;
++}
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/src/protocols/DMR/DmrTxVoice.c base5/openoveja-c62/src/protocols/DMR/DmrTxVoice.c
+--- a/openoveja-c62/src/protocols/DMR/DmrTxVoice.c	2026-12-27 13:56:15.793870990 +0000
++++ b/openoveja-c62/src/protocols/DMR/DmrTxVoice.c	2026-12-28 06:45:34.575054224 +0000
+@@ -1,5 +1,5 @@
+ /*
+- * SPDX-FileCopyrightText: Copyright 2020-2026 OpenRTX Contributors
++ * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
+  *
+  * SPDX-License-Identifier: GPL-3.0-or-later
+  */
+@@ -26,6 +26,10 @@
+ #ifdef __ZEPHYR__
+ #include <zephyr/kernel.h>
+ #endif
++#ifdef CONFIG_TETRA_LOG
++#include "interfaces/delays.h"
++#include "protocols/TETRA/TetraLog.h"
++#endif
+ 
+ #ifndef M_PI
+ #define M_PI 3.14159265358979323846 /* Hidden by Zephyr's _ANSI_SOURCE */
+@@ -64,6 +68,16 @@
+ #define AGC_START 8.0f
+ #define AGC_RISE 1.02f
+ #define AGC_PEAKS 25
++/*
++ * Noise gate: when the loudest of the last half second (before the gain) is
++ * below this, a fraction of full scale (about -50 dBFS: the microphone's
++ * own noise, a peak of a few counts to a hundred), the frame is silence.
++ * Without it the gain rose to AGC_MAX on the noise of an idle microphone
++ * and the vocoder encoded that as a whirling, watery sound (2026-12-20).
++ * Speech, even whispered, peaks far above. The half second keeps the gate
++ * open through the pauses of speech; it opens on the first loud frame.
++ */
++#define GATE_PEAK 0.003f
+ #define QUEUE_FRAMES \
+     48 /* 960 ms: the speech left at the end and a roger beep */
+ /*
+@@ -107,8 +121,9 @@
+ static mbe_parms curMp LARGE, prevMp LARGE, prevMpEnhanced LARGE;
+ static float in[FRAME_SAMPLES] LARGE;
+ static stream_sample_t micBuf[2 * MIC_FRAME] LARGE __attribute__((aligned(4)));
+-/* In RAM: the filter runs on every sample (about 1.3 M multiplies a second) */
+-static float firTaps[FIR_TAPS];
++/* In RAM: the filter runs on every sample (0.64 M multiplies a second); the
++ * first half of its symmetric taps */
++static float firTaps[FIR_TAPS / 2];
+ static float firHist[2 * FIR_TAPS]; /* Each sample twice: no wrapping */
+ static unsigned firPos;
+ static unsigned firPhase;
+@@ -121,25 +136,46 @@
+ static volatile size_t tailLen;
+ /*
+  * Level of the tones: AD of AMBE+2 tone frames (TIA-102.BABA-1 7.2), 127 for
+- * -2.5 dB of full scale, 0.71 dB a step: 110 is about -14.6 dB, a sine of a
+- * third of full scale, as loud as the speech after the gain
++ * -2.5 dB of full scale, 0.71 dB a step: 93 is about -26.3 dB, a sine of
++ * a twentieth of full scale. Was 110 (-14.6 dB) until 2026-12-20, then 101:
++ * both still too loud on air
+  */
+-#define TONE_AD 110
++#define TONE_AD 93
+ /* Tone IDs of single tones: 31.25 Hz each, from 7 to 122 */
+ #define TONE_STEP_HZ 31.25f
+ #define TONE_ID_MIN 7
+ #define TONE_ID_MAX 122
+-/* IMBE's tones (P25): a sine a third of full scale, as AMBE+2's */
+-#define IMBE_TONE_PEAK 10923.0f
++/* IMBE's tones (P25) and AMBE's (D-STAR): a sine a twelfth of full scale,
++ * as AMBE+2's (was a third until 2026-12-20: -12 dB) */
++#define IMBE_TONE_PEAK 2731.0f
+ static volatile bool finishRequest; /* Set by the rtx thread */
+ static volatile bool finished;      /* The last frame is queued */
+ static codeBits quietFrame LARGE;   /* Silence encoded: pads the last burst */
+ static ambeBits silentBits; /* DMR's silence frame: fills a burst late */
+ static volatile bool quietKnown;
+ 
++/*
++ * Late frames. The first take of a call waits for PREFILL_FRAMES more than
++ * it needs (20 ms): the encoder's frames come at the microphone's pace and
++ * the transmitter's takes at its own, and with none to spare one frame
++ * encoded late, or a little clock drift, left a burst silent. Once the call
++ * is under way a take the encoder is late for is concealed rather than
++ * sent silent: the last frame again, then silence (DMR's silence frame),
++ * and the frames that come late go out after it. P25 polls for its frames
++ * and pads LDUs itself (P25Tx.h): it takes no concealment.
++ */
++#define PREFILL_FRAMES 1
++static bool primed;           /* The call's first frames taken */
++static codeBits lastBits LARGE; /* The last frame taken, before encryption */
++static unsigned lateRun;      /* Frames concealed since the last one taken */
++
+ static volatile uint32_t statFrames;
+ static volatile uint32_t statUnderruns;
+ static volatile uint32_t statEncodeUs;
++static volatile uint32_t statEncodeSum; /* us, for the mean */
++static volatile uint32_t statWaits;     /* Takes before the first frames */
++static volatile uint32_t statConcealed; /* Frames concealed later */
++static volatile uint32_t statQueueMax;  /* Frames queued, at most */
+ static volatile uint32_t statMicPeak; /* Before the gain */
+ static volatile uint64_t statMicSquares;
+ static volatile uint32_t statMicSamples;
+@@ -147,6 +183,7 @@
+ static float agcPeaks[AGC_PEAKS];
+ static unsigned agcPos;
+ static float agcGain;
++static volatile float micTrim = 1.0f; /* Settings > Transmit > Mic gain */
+ 
+ #ifdef __ZEPHYR__
+ static uint8_t threadStack[THREAD_STACK] LARGE __attribute__((aligned(8)));
+@@ -176,22 +213,25 @@
+     }
+     memcpy(queue[(queueHead + queueCount) % QUEUE_FRAMES], f, frameBytes());
+     queueCount++;
++    if (queueCount > statQueueMax)
++        statQueueMax = queueCount;
+     pthread_mutex_unlock(&queueMutex);
+ }
+ 
+ /** The low-pass filter, cut off at FIR_CUTOFF, unity gain */
+ static void firInit(void)
+ {
++    /* Symmetric to the last bit: decimate() adds each pair's samples first */
+     float sum = 0;
+-    for (int n = 0; n < FIR_TAPS; n++) {
++    for (int n = 0; n < FIR_TAPS / 2; n++) {
+         float t = (float)n - (float)(FIR_TAPS - 1) / 2.0f;
+         float x = 2.0f * (float)M_PI * FIR_CUTOFF / MIC_RATE * t;
+         float sinc = (fabsf(x) < 1e-6f) ? 1.0f : sinf(x) / x;
+         float w = 0.54f - 0.46f * cosf(2.0f * (float)M_PI * n / (FIR_TAPS - 1));
+         firTaps[n] = sinc * w;
+-        sum += firTaps[n];
++        sum += 2.0f * firTaps[n];
+     }
+-    for (int n = 0; n < FIR_TAPS; n++)
++    for (int n = 0; n < FIR_TAPS / 2; n++)
+         firTaps[n] /= sum;
+     memset(firHist, 0, sizeof(firHist));
+     firPos = firPhase = 0;
+@@ -216,16 +256,18 @@
+     float v = (float)x / 32768.0f;
+     firHist[firPos] = v;
+     firHist[firPos + FIR_TAPS] = v;
+-    firPos = (firPos + 1) % FIR_TAPS;
++    if (++firPos == FIR_TAPS)
++        firPos = 0;
+     if (++firPhase < DECIM)
+         return false;
+     firPhase = 0;
+ 
+-    /* firHist[firPos] onwards: the last FIR_TAPS samples, oldest first */
++    /* firHist[firPos] onwards: the last FIR_TAPS samples, oldest first. The
++     * taps are symmetric: half the multiplies */
+     const float *h = &firHist[firPos];
+     float acc = 0;
+-    for (int k = 0; k < FIR_TAPS; k++)
+-        acc += firTaps[k] * h[k];
++    for (int k = 0; k < FIR_TAPS / 2; k++)
++        acc += firTaps[k] * (h[k] + h[FIR_TAPS - 1 - k]);
+ 
+     /* Then the high-pass filter */
+     float out = hpB0 * acc + hpB1 * hpX1 + hpB2 * hpX2 - hpA1 * hpY1
+@@ -288,6 +330,13 @@
+     for (unsigned i = 0; i < AGC_PEAKS; i++)
+         if (agcPeaks[i] > max)
+             max = agcPeaks[i];
++    if (max < GATE_PEAK) {
++        /* Nothing but the microphone's noise: silence, the gain kept */
++        for (unsigned i = 0; i < FRAME_SAMPLES; i++)
++            in[i] = 0.0f;
++        encodeRaw(false);
++        return;
++    }
+     float want = (max > 0) ? AGC_PEAK / max : AGC_MAX;
+     if (want > AGC_MAX)
+         want = AGC_MAX;
+@@ -302,7 +351,7 @@
+     statGain = agcGain;
+ 
+     for (unsigned i = 0; i < FRAME_SAMPLES; i++)
+-        in[i] = softLimit(in[i] * agcGain);
++        in[i] = softLimit(in[i] * agcGain * micTrim);
+ 
+     encodeRaw(false);
+ }
+@@ -329,9 +378,11 @@
+         return;
+     mbe_moveMbeParms(&curMp, &prevMp);
+ #ifdef __ZEPHYR__
++    /* Wall time: a thread above this one running meanwhile counts too */
+     uint32_t us = k_cyc_to_us_floor32(k_cycle_get_32() - start);
+     if (us > statEncodeUs)
+         statEncodeUs = us;
++    statEncodeSum += us;
+ #endif
+     if (quiet && !quietKnown) {
+         memcpy(quietFrame, f, sizeof(codeBits));
+@@ -383,15 +434,20 @@
+     for (size_t i = 0; i < len; i++) {
+ #ifdef CONFIG_DV_TX
+         if (codec == CODEC_DSTAR) {
+-            /* D-STAR: the tone itself, which the encoder sends as a tone
+-             * frame; a pause as silence */
+-            for (unsigned k = 0; k < FRAME_SAMPLES; k++)
+-                in[k] = (tail[i] == 0) ?
+-                            0.0f :
+-                            0.33f * sinf(2.0f * (float)M_PI * (float)tail[i]
+-                                         * (float)(i * FRAME_SAMPLES + k)
+-                                         / 8000.0f);
+-            encodeRaw(false);
++            /* D-STAR tone frames from the encoder (which codes all else as
++             * speech, mbelib.h); a pause as silence */
++            ambeBits f;
++            if (tail[i] == 0
++                || mbe_openrtxAmbe2400Tone(dstarEncoder, tail[i],
++                                           IMBE_TONE_PEAK, f, &curMp, &prevMp)
++                       < 0) {
++                memset(in, 0, sizeof(in));
++                encodeRaw(false);
++                continue;
++            }
++            mbe_moveMbeParms(&curMp, &prevMp);
++            push(f);
++            statFrames++;
+             continue;
+         }
+ #endif
+@@ -465,6 +521,17 @@
+ static void *encodeThread(void *arg)
+ {
+     (void)arg;
++#ifdef __ZEPHYR__
++    /*
++     * Above the UI and the other OpenRTX threads (the lowest priority, no
++     * time slicing), as the speech decoder's thread: there a screen redraw,
++     * or any of them busy, held the encoder back until its frames came late.
++     * Still below the rtx thread, which every mode sending speech raises to
++     * DMR_RX_PRIORITY or above. It waits on the microphone for each frame,
++     * so the threads below get the time it leaves.
++     */
++    k_thread_priority_set(k_current_get(), DMR_SPEECH_PRIORITY);
++#endif
+     silentInit();
+     firInit();
+ #ifdef CONFIG_REMOTE_AUDIO
+@@ -548,6 +615,9 @@
+     queueHead = queueCount = 0;
+     pthread_mutex_unlock(&queueMutex);
+     statFrames = statUnderruns = statEncodeUs = 0;
++    statEncodeSum = statWaits = statConcealed = statQueueMax = 0;
++    primed = false;
++    lateRun = 0;
+     statMicPeak = statMicSamples = 0;
+     statMicSquares = 0;
+     memset(agcPeaks, 0, sizeof(agcPeaks));
+@@ -589,6 +659,13 @@
+     return running;
+ }
+ 
++void dmrTxVoice_setMicGain(int8_t steps)
++{
++    static const float trim[9] = { 0.25f, 0.354f, 0.5f, 0.708f, 1.0f,
++                                   1.413f, 2.0f, 2.825f, 4.0f };
++    micTrim = (steps >= -4 && steps <= 4) ? trim[steps + 4] : 1.0f;
++}
++
+ bool dmrTxVoice_start(void)
+ {
+     return start(CODEC_AMBE2);
+@@ -618,19 +695,44 @@
+     running = false;
+     audioPath_release(micPath);
+     micPath = -1;
++#ifdef CONFIG_TETRA_LOG
++    /* On the rtx thread, as the modes' own lines */
++    static const char *const names[] = { "ambe+2", "imbe", "dstar ambe" };
++    uint32_t n = statFrames;
++    tetraLog_printf(getTick(),
++                    "voice tx %s: %lu frames, encode mean %lu us, max %lu "
++                    "us; %lu takes before the first, %lu frames concealed, "
++                    "queue up to %lu",
++                    names[codec], (unsigned long)n,
++                    (unsigned long)(n ? statEncodeSum / n : 0),
++                    (unsigned long)statEncodeUs, (unsigned long)statWaits,
++                    (unsigned long)statConcealed,
++                    (unsigned long)statQueueMax);
++#endif
+ }
+ 
++/** How take() fills frames the encoder is late for */
++enum late {
++    LATE_POLL,    /* Not at all (P25 polls), and no prefill */
++    LATE_REPEAT,  /* The last frame once, then not (D-STAR) */
++    LATE_SILENCE, /* The last frame once, then DMR's silence (AMBE+2) */
++};
++
+ /**
+  * Take n frames from the queue; the last ones of a call are padded with
+- * silence.
++ * silence. Once the call's speech is under way, a take the encoder is late
++ * for is concealed as `late` says (PREFILL_FRAMES above).
+  *
+- * @return false if they are not ready.
++ * @return false if they are not ready, nor concealed.
+  */
+-static bool take(char *bits, size_t stride, unsigned n)
++static bool take(char *bits, size_t stride, unsigned n, enum late late)
+ {
+     pthread_mutex_lock(&queueMutex);
+     bool last = finished && quietKnown && (queueCount > 0);
+-    bool ready = running && ((queueCount >= n) || last);
++    unsigned need = n;
++    if (!primed && late != LATE_POLL)
++        need += PREFILL_FRAMES;
++    bool ready = running && ((queueCount >= need) || last);
+     if (ready) {
+         for (unsigned i = 0; i < n; i++) {
+             if (queueCount == 0) {
+@@ -638,9 +740,22 @@
+                 continue;
+             }
+             memcpy(&bits[i * stride], queue[queueHead], stride);
++            memcpy(lastBits, queue[queueHead], stride);
+             queueHead = (queueHead + 1) % QUEUE_FRAMES;
+             queueCount--;
+         }
++        primed = true;
++        lateRun = 0;
++    } else if (running && primed && !finished && late != LATE_POLL
++               && (late == LATE_SILENCE || lateRun == 0)) {
++        for (unsigned i = 0; i < n; i++, lateRun++)
++            memcpy(&bits[i * stride], (lateRun == 0) ? lastBits : silentBits,
++                   stride);
++        statConcealed += n;
++        statUnderruns++; /* Counted with the takes left silent */
++        ready = true;
++    } else if (!primed) {
++        statWaits++;
+     }
+     pthread_mutex_unlock(&queueMutex);
+     return ready;
+@@ -652,7 +767,8 @@
+     static ambeBits bits[4];
+     static dmrAmbeFrame frame;
+ 
+-    if (codec != CODEC_AMBE2 || !take(bits[0], sizeof(ambeBits), 4)) {
++    if (codec != CODEC_AMBE2
++        || !take(bits[0], sizeof(ambeBits), 4, LATE_SILENCE)) {
+         statUnderruns++;
+         return false;
+     }
+@@ -663,30 +779,41 @@
+     return true;
+ }
+ 
+-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
+-                      unsigned pos, uint8_t bp)
++bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
++                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
++                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen)
+ {
+     /* Static: the rtx thread calls this, and its stack is small */
+     static ambeBits bits[DMR_VOICE_FRAMES];
+     static dmrAmbeFrame frames[DMR_VOICE_FRAMES];
++    uint8_t aesStream[DMR_CRYPT_AES_STREAM];
+ 
+     bool ready = (codec == CODEC_AMBE2)
+-              && take(bits[0], sizeof(ambeBits), DMR_VOICE_FRAMES);
++              && take(bits[0], sizeof(ambeBits), DMR_VOICE_FRAMES,
++                      LATE_SILENCE);
+ 
+     if (!ready) {
+         statUnderruns++;
+         /* Clear calls send DMR's silence burst; encrypted ones encrypt it */
+-        if (key == NULL && bp == 0)
++        if (key == NULL && aesKey == NULL && bp == 0 && hbpLen == 0)
+             return false;
+         for (int i = 0; i < DMR_VOICE_FRAMES; i++)
+             memcpy(bits[i], silentBits, sizeof(ambeBits));
+     }
+ 
++    if (aesKey != NULL)
++        dmrCrypt_aesKeystream(aesKey, mi, aesStream);
++
+     for (int i = 0; i < DMR_VOICE_FRAMES; i++) {
+-        if (key != NULL)
++        if (aesKey != NULL)
++            dmrCrypt_aesFrame(aesStream, pos * DMR_VOICE_FRAMES + i, bits[i]);
++        else if (key != NULL)
+             dmrCrypt_frame(key, mi, pos * DMR_VOICE_FRAMES + i, bits[i]);
+         else if (bp != 0)
+             dmrCrypt_bpFrame(bp, bits[i]);
++        else if (hbpLen != 0)
++            dmrCrypt_hbpFrame(hbp, hbpLen, pos * DMR_VOICE_FRAMES + i, false,
++                              bits[i]);
+         mbe_encodeAmbe3600x2450Frame(bits[i], frames[i]);
+     }
+     dmrVoice_pack(frames, speech);
+@@ -703,10 +830,9 @@
+      * place (as DmrSpeech.c reads them) */
+     static const uint8_t len[8] = { 23, 23, 23, 23, 15, 15, 15, 7 };
+ 
+-    if (!imbe || !take(d, sizeof(codeBits), 1)) {
+-        statUnderruns++;
++    /* P25 polls until this is false (OpMode_P25.cpp): not an underrun */
++    if (!imbe || !take(d, sizeof(codeBits), 1, LATE_POLL))
+         return false;
+-    }
+     mbe_encodeImbe7200x4400Frame(d, fr);
+     unsigned k = 0;
+     for (unsigned i = 0; i < 8; i++)
+@@ -724,7 +850,8 @@
+     /* Static: the rtx thread calls this, and its stack is small */
+     static ambeBits f[5];
+ 
+-    if (n > 5 || codec != CODEC_AMBE2 || !take(f[0], sizeof(ambeBits), n)) {
++    if (n > 5 || codec != CODEC_AMBE2
++        || !take(f[0], sizeof(ambeBits), n, LATE_SILENCE)) {
+         statUnderruns++;
+         return false;
+     }
+@@ -741,7 +868,7 @@
+     static ambeBits d;
+     static char fr[4][24];
+ 
+-    if (codec != CODEC_DSTAR || !take(d, sizeof(ambeBits), 1)) {
++    if (codec != CODEC_DSTAR || !take(d, sizeof(ambeBits), 1, LATE_REPEAT)) {
+         statUnderruns++;
+         return false;
+     }
+@@ -809,6 +936,11 @@
+     return true;
+ }
+ 
++void dmrTxVoice_setMicGain(int8_t steps)
++{
++    (void)steps;
++}
++
+ bool dmrTxVoice_start(void)
+ {
+     return false;
+@@ -847,14 +979,18 @@
+     return false;
+ }
+ 
+-bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key, uint32_t mi,
+-                      unsigned pos, uint8_t bp)
++bool dmrTxVoice_burst(uint8_t *speech, const uint8_t *key,
++                      const uint8_t *aesKey, uint32_t mi, unsigned pos,
++                      uint8_t bp, const uint8_t *hbp, uint8_t hbpLen)
+ {
+     (void)speech;
+     (void)key;
++    (void)aesKey;
+     (void)mi;
+     (void)pos;
+     (void)bp;
++    (void)hbp;
++    (void)hbpLen;
+     return false;
+ }
+ 
+diff -ruN '--exclude=tx_band.h' base4/openoveja-c62/src/rtx/OpMode_DMR.cpp base5/openoveja-c62/src/rtx/OpMode_DMR.cpp
+--- a/openoveja-c62/src/rtx/OpMode_DMR.cpp	2026-12-27 13:56:15.796643930 +0000
++++ b/openoveja-c62/src/rtx/OpMode_DMR.cpp	2026-12-28 15:54:00.272907874 +0000
+@@ -663,7 +663,7 @@
+ static bool txKeyed(const rtxStatus_t *rtx)
+ {
+     /* Transmit Off, or the TX timeout run out */
+-    if (rtx_txBlocked(rtx->opStatus == TX)) {
++    if (rtx->txDisable || !dmrTx_bandAllowed(rtx->txFrequency)) {
+ #ifdef CONFIG_VOX
+         dmrTxVoxBlocked();
+ #endif
+@@ -842,7 +842,7 @@
+     txCall.dst = dmrTx_talkgroup(state.settings.dmrTxTg);
+     txCall.src = dmrTx_radioId(state.settings.dmrTxId);
+     txCc = dmrTx_colourCode(state.settings.dmrTxCc);
+-    txSlots = dmrTx_slot(state.settings.dmrTxSlot ? 2 : 1);
++    txSlots = dmrTx_slot(1);
+     txCall.slot = txSlots;
+     /* A channel with a key: encrypted, from a new MI, never 0 */
+     txEncrypted = channelKey(txKey, &txKeyId);
+@@ -852,9 +852,9 @@
+     txAes = false;
+     txBp = 0;
+     txHbpLen = 0;
++#ifdef CONFIG_CHLIST
+     if (!txEncrypted) {
+         int ch = state_listChannel(OPMODE_DMR);
+-#ifdef CONFIG_CHLIST
+         uint8_t alg, kid, akey[32];
+         size_t ci = (ch >= 0) ? (size_t)ch : CHLIST_KEY_EVERY;
+         if (chlist_channelKey(ci, KEYRING_PROTO_DMR, &alg, &kid, akey)
+@@ -863,7 +863,6 @@
+             memcpy(txAesKey, akey, sizeof(txAesKey));
+             txKeyId = kid;
+         }
+-#endif
+         if (!txAes) {
+             const struct keyringEntry *e =
+                 keyring_find(KEYRING_PROTO_DMR, 0, ch);
+@@ -878,6 +877,7 @@
+             }
+         }
+     }
++#endif
+     txCall.privacy = txEncrypted || txAes || (txBp != 0) || (txHbpLen != 0);
+     txCall.basic = !txEncrypted && !txAes && (txBp != 0 || txHbpLen != 0);
+     txCall.hytera = !txEncrypted && !txAes && txBp == 0 && txHbpLen != 0;
+diff -ruN '--exclude=tx_band.h' base4/platform/drivers/baseband/radio_C62.cpp base5/platform/drivers/baseband/radio_C62.cpp
+--- a/platform/drivers/baseband/radio_C62.cpp	2026-12-27 13:56:15.805157127 +0000
++++ b/platform/drivers/baseband/radio_C62.cpp	2026-12-28 15:54:00.430377767 +0000
+@@ -310,6 +310,14 @@
+ #ifndef CONFIG_DMR_TX
+     if (radioMode == OPMODE_DMR)
+         return;
++#else
++    /* DMR transmit: only in the amateur bands */
++    if (radioMode == OPMODE_DMR
++        && !((config->txFrequency >= 144000000u
++              && config->txFrequency <= 146000000u)
++             || (config->txFrequency >= 430000000u
++                 && config->txFrequency <= 440000000u)))
++        return;
+ #endif
+ 
+     /* NXDN and P25 are receive only too */
+diff -ruN '--exclude=tx_band.h' base4/platform/targets/c62/CMakeLists.txt base5/platform/targets/c62/CMakeLists.txt
+--- a/platform/targets/c62/CMakeLists.txt	2026-12-27 13:56:15.821640889 +0000
++++ b/platform/targets/c62/CMakeLists.txt	2026-12-28 06:47:44.052023144 +0000
+@@ -53,7 +53,7 @@
+ #   C62_REG43_SWEEP_MS. Use it with the dump to measure each setting.
+ #
+ option(C62_WIDE_RX "Widest BK4819 RX filter in M17 mode" ON)
+-option(C62_BASEBAND_DUMP "Stream raw RX baseband over UART" ON)
++option(C62_BASEBAND_DUMP "Stream raw RX baseband over UART" OFF)
+ # C62_REMOTE: remote control over the programming cable, for automated tests
+ #   (scripts/c62_remote.py). The cable's TX line is the PTT pad, which
+ #   becomes UART RX: PTT does not work in these builds.
+@@ -89,6 +89,16 @@
+ #   mbelib-neo (lib/mbelib-neo). Needs room in the 1 MiB application slot:
+ #   if the image does not fit, build with -DC62_DMR_VOICE=OFF.
+ option(C62_DMR_VOICE "DMR, NXDN and P25 speech with mbelib-neo" ON)
++# C62_DMR_TX: DMR transmit, in simplex: PTT in D mode sends a group call (a
++#   header, voice bursts from the microphone encoded with mbelib-neo's AMBE+2
++#   encoder, a terminator) to talkgroup C62_DMR_TX_TG from radio ID
++#   C62_DMR_TX_SRC on colour code C62_DMR_TX_CC, at the channel's frequency
++#   and power. Only in the amateur bands (144-146 and 430-440 MHz). Needs
++#   C62_DMR and C62_DMR_VOICE, else it sends silence.
++option(C62_DMR_TX "DMR transmit (simplex, one talkgroup)" ON)
++set(C62_DMR_TX_SRC 2143143 CACHE STRING "DMR transmit: this radio's ID")
++set(C62_DMR_TX_TG 214128 CACHE STRING "DMR transmit: talkgroup called")
++set(C62_DMR_TX_CC 12 CACHE STRING "DMR transmit: colour code (0 to 15)")
+ set(C62_REG43_SWEEP_MS 1400 CACHE STRING "REG_43 sweep dwell time, ms")
+ 
+ if(C62_WIDE_RX)
+@@ -186,6 +196,15 @@
+     ${OPENRTX_ROOT}/openoveja-c62/src/rtx/OpMode_DMR.cpp)
+   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
+ endif()
++if(C62_DMR AND C62_DMR_TX)
++  target_sources(app PRIVATE
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTx.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrMod.c
++    ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrTxVoice.c)
++  target_compile_definitions(app PRIVATE CONFIG_DMR_TX
++    C62_DMR_TX_SRC=${C62_DMR_TX_SRC} C62_DMR_TX_TG=${C62_DMR_TX_TG}
++    C62_DMR_TX_CC=${C62_DMR_TX_CC} C62_DMR_TX_TDMA_DIRECT=0)
++endif()
+ if(C62_NXDN)
+   target_sources(app PRIVATE
+     ${OPENRTX_ROOT}/openoveja-c62/src/protocols/NXDN/NxdnDemod.c
+@@ -232,6 +251,18 @@
+       ${MBELIB_NEO}/pffft/src/pffft.c
+       ${MBELIB_NEO}/pffft/src/pffft_common.c
+       ${MBELIB_NEO}/openrtx_alloc.c)
++  # With DMR transmit, its AMBE+2 encoder too: the speech of the calls sent
++  if(C62_DMR_TX AND C62_DMR)
++    list(APPEND MBELIB_SOURCES
++        ${MBELIB_NEO}/src/ambe/ambe3600x2450_enc.c
++        ${MBELIB_NEO}/src/ambe/ambe3600x2400_enc.c
++        ${MBELIB_NEO}/src/ambe/ambe_encoder.c
++        ${MBELIB_NEO}/src/ambe/ambe_enc_search.c
++        ${MBELIB_NEO}/src/core/mbe_encoder.c
++        ${MBELIB_NEO}/src/core/mbe_speech_analysis.c
++        ${MBELIB_NEO}/src/core/mbe_tone_detect.c
++        ${MBELIB_NEO}/src/core/mbe_tone_fit.c)
++  endif()
+   # Single precision (openrtx_float.h): doubles ran in software on the
+   # single-precision FPU. Not PFFFT and the allocator, which need doubles
+   set(MBELIB_DOUBLE_SOURCES
+@@ -270,11 +301,16 @@
+   endif()
+   target_include_directories(app PRIVATE ${MBELIB_NEO}/include)
+   target_compile_definitions(app PRIVATE MBE_STATIC CONFIG_DMR_VOICE)
++  if(C62_DMR_TX AND C62_DMR)
++    target_compile_definitions(mbelib_neo PRIVATE MBE_OPENRTX_ENCODER)
++    target_compile_definitions(app PRIVATE CONFIG_DMR_TX_VOICE)
++  endif()
+ endif()
+ 
+ message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
+                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
+                "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
++               "DMR TX ${C62_DMR_TX}, "
+                "REG_43 sweep ${C62_REG43_SWEEP}, "
+                "baseband dump ${C62_BASEBAND_DUMP} "
+                "(${C62_BASEBAND_DUMP_BAUD} baud, format "

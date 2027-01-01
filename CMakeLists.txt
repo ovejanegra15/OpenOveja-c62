@@ -88,7 +88,8 @@ if(DEFINED M17_AES_KEY AND NOT "${M17_AES_KEY}" STREQUAL "")
   if(NOT "${M17_AES_KEY}" MATCHES "^[0-9a-fA-F]+$" OR NOT "${M17_AES_KEY}" MATCHES "^................................................................$")
     message(FATAL_ERROR "M17_AES_KEY must be exactly 64 hexadecimal digits (256 bits)")
   endif()
-  target_compile_definitions(app PRIVATE M17_AES_KEY_HEX="${M17_AES_KEY}")
+  target_compile_definitions(app PRIVATE
+    M17_AES_KEY_HEX="${M17_AES_KEY}")
   message(STATUS "M17: AES-256 encryption ENABLED")
 else()
   message(STATUS "M17: AES-256 encryption disabled (no M17_AES_KEY)")
@@ -127,6 +128,7 @@ target_sources(app
     openoveja-c62/src/core/datetime.c
     openoveja-c62/src/core/openrtx.c
     openoveja-c62/src/core/audio_codec.c
+    openoveja-c62/src/core/codec2_pool.c
     openoveja-c62/src/core/messages.c
     openoveja-c62/src/core/notify_tone.c
     openoveja-c62/src/core/tetra_scan.c
@@ -138,6 +140,8 @@ target_sources(app
     openoveja-c62/src/core/voicePromptUtils.c
     openoveja-c62/src/core/voicePromptData.S
     openoveja-c62/src/core/nvmem_access.c
+    openoveja-c62/src/core/chlist.c
+    openoveja-c62/src/core/keyring.c
     openoveja-c62/src/rtx/rtx.cpp
     openoveja-c62/src/rtx/OpMode_FM.cpp
     openoveja-c62/src/rtx/OpMode_M17.cpp
@@ -185,3 +189,16 @@ target_sources(app
     lib/minmea/minmea.c
     lib/QRCode/qrcode.c
 )
+
+# Codec2 allocates from a pool of its own (core/codec2_pool.h)
+if (${BOARD} STREQUAL "c62")
+    get_target_property(APP_SOURCES app SOURCES)
+    list(FILTER APP_SOURCES INCLUDE REGEX "subprojects/codec2/src/")
+    set_source_files_properties(${APP_SOURCES} PROPERTIES COMPILE_OPTIONS
+        "-include;${CMAKE_CURRENT_LIST_DIR}/openoveja-c62/include/core/codec2_pool_alloc.h")
+endif()
+
+
+
+
+

@@ -29,6 +29,8 @@
 #ifdef CONFIG_VOX
 bool dmrTxVox(const rtxStatus_t *rtx, bool busy);
 void dmrTxVoxOff(void);
+/** Transmitting stopped by the TX timeout: VOX waits for quiet */
+void dmrTxVoxBlocked(void);
 #endif
 #ifdef CONFIG_ROGER_BEEP
 void dmrTxTalkPermit(uint8_t style);
@@ -54,6 +56,10 @@ public:
     {
         return false;
     }
+
+#ifdef CONFIG_DMR_SMS
+    virtual int addPacketRx(struct pktDesc *desc) override;
+#endif
 
 private:
     void reset();

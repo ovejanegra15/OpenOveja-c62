@@ -302,4 +302,37 @@ extern const color_t color_grey;
 extern const color_t color_white;
 extern const color_t yellow_fab413;
 
+
+#ifdef CONFIG_TETRA
+/* Calls heard and saved, as one list (_ui_callList()) */
+#define UI_CALLS_MAX 48
+
+struct uiCall {
+    uint8_t mode;      /**< enum opmode */
+    uint32_t dst;      /**< Called talkgroup or radio, 0 if unknown; FM:
+                            the frequency; M17: the callsign's low 32 bits */
+    uint32_t src;      /**< Who talked, 0 if unknown */
+    uint16_t dstHi;    /**< M17: the callsigns' high 16 bits */
+    uint16_t srcHi;
+    bool group;        /**< Group call */
+    bool encrypted;    /**< Encryption was signalled */
+    bool voice;        /**< Clear speech was heard */
+    int8_t recent;     /**< Index in the recent calls, -1 if not there */
+    long long tick;    /**< Last heard since power on, 0 if before */
+    long long first;   /**< First heard since power on, 0 if not known */
+    uint16_t heard;    /**< Transmissions heard, 0 if not known */
+    bool saved;        /**< A recording is kept */
+    uint32_t seq;      /**< Its number in the store */
+    uint32_t frames;   /**< Its frame slots (callStore_slotUs()) */
+    uint16_t year;     /**< Its start, network time; 0 if not known */
+    uint16_t day;      /**< Day of the year, 0 for 1 January */
+    uint32_t sec;      /**< Seconds since midnight */
+    uint32_t hz;       /**< Saved: the frequency heard on, 0 if not known */
+    char channel[16];  /**< Saved: the channel's name, empty in VFO */
+};
+
+uint16_t _ui_callList(struct uiCall *out, uint16_t max);
+#endif
+
 #endif /* UI_DEFAULT_H */
+

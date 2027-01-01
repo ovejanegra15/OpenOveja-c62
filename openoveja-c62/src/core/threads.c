@@ -1,3 +1,4 @@
+#include <stdlib.h>
 /*
  * SPDX-FileCopyrightText: Copyright 2020-2026 OpenOveja-c62 Contributors
  * 
