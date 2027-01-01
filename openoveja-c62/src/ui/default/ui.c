@@ -54,8 +54,10 @@
 #include "ui/ui_default.h"
 #include "core/messages.h"
 #include "core/notify_tone.h"
-#include "ui/splash_image.h"
 #include "protocols/M17/MessageSource.h"
+#ifdef CONFIG_DMR_SMS
+#include "protocols/DMR/DmrMessageSource.h"
+#endif
 #include "rtx/rtx.h"
 #include "interfaces/platform.h"
 #include "interfaces/display.h"
@@ -1353,37 +1355,29 @@ void ui_init()
 
     messages_init();
     messages_registerSource(&m17_sms_src);
+#ifdef CONFIG_DMR_SMS
+    messages_registerSource(&dmr_sms_src);
+#endif
 }
 
 void ui_drawSplashScreen()
 {
     gfx_clearScreen();
 
-    #if (CONFIG_SCREEN_WIDTH == SPLASH_IMAGE_W) && (CONFIG_SCREEN_HEIGHT == SPLASH_IMAGE_H)
-    /*
-     * Blue sky, green meadow and a sheep, drawn pixel by pixel from the
-     * palette indexed picture of ui/splash_image.h (made by
-     * scripts/c62/splash_image.py). The text goes on its dark bottom strip.
-     */
-    for (uint16_t y = 0; y < SPLASH_IMAGE_H; y++) {
-        for (uint16_t x = 0; x < SPLASH_IMAGE_W; x++) {
-            const uint8_t *c = splashImagePalette[splashImage[y * SPLASH_IMAGE_W + x]];
-            point_t pos = { (int16_t) x, (int16_t) y };
-            color_t col = { c[0], c[1], c[2], 255 };
-            gfx_setPixel(pos, col);
-        }
-    }
-
-    static const point_t    call_orig = {0, CONFIG_SCREEN_HEIGHT - 6};
-    static const fontSize_t call_font = FONT_SIZE_8PT;
-    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, "OpenOveja-C62");
-    #else
-    /* Screens of another size: text only */
+    #if CONFIG_SCREEN_HEIGHT > 64
     static const point_t    logo_orig = {0, (CONFIG_SCREEN_HEIGHT / 2) - 6};
     static const point_t    call_orig = {0, CONFIG_SCREEN_HEIGHT - 8};
-    gfx_print(logo_orig, FONT_SIZE_8PT, TEXT_ALIGN_CENTER, yellow_fab413, "OpenOveja");
-    gfx_print(call_orig, FONT_SIZE_6PT, TEXT_ALIGN_CENTER, color_white, "OpenOveja-C62");
+    static const fontSize_t logo_font = FONT_SIZE_12PT;
+    static const fontSize_t call_font = FONT_SIZE_8PT;
+    #else
+    static const point_t    logo_orig = {0, 19};
+    static const point_t    call_orig = {0, CONFIG_SCREEN_HEIGHT - 8};
+    static const fontSize_t logo_font = FONT_SIZE_8PT;
+    static const fontSize_t call_font = FONT_SIZE_6PT;
     #endif
+
+    gfx_print(logo_orig, logo_font, TEXT_ALIGN_CENTER, yellow_fab413, "Black\nSheep");
+    gfx_print(call_orig, call_font, TEXT_ALIGN_CENTER, color_white, "ovejanegra15");
 
     vp_announceSplashScreen();
 }

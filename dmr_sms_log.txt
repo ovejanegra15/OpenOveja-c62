@@ -1,0 +1,72 @@
+[00:00:08.092][0;32m [DBG] undefined: CP@8[0m
+[00:00:09.102][0;32m [DBG] undefined: CP@9[0m
+[00:00:10.112][0;32m [DBG] undefined: CP@10[0m
+[00:00:11.122][0;32m [DBG] undefined: CP@11[0m
+[00:00:12.132][0;32m [DBG] undefined: CP@12[0m
+[00:00:13.142][0;32m [DBG] undefined: CP@13[0m
+[00:00:14.152][0;32m [DBG] undefined: CP@14[0m
+[00:00:15.162][0;32m [DBG] undefined: CP@15[0m
+[00:00:16.172][0;32m [DBG] undefined: CP@16[0m
+[00:00:17.182][0;32m [DBG] undefined: CP@17[0m
+[00:00:18.192][0;32m [DBG] undefined: CP@18[0m
+[00:00:19.202][0;32m [DBG] undefined: CP@19[0m
+[00:00:20.212][0;32m [DBG] undefined: CP@20[0m
+[00:00:21.222][0;32m [DBG] undefined: CP@21[0m
+[00:00:22.232][0;32m [DBG] undefined: CP@22[0m
+[00:00:23.242][0;32m [DBG] undefined: CP@23[0m
+[00:00:24.252][0;32m [DBG] undefined: CP@24[0m
+[00:00:25.262][0;32m [DBG] undefined: CP@25[0m
+[00:00:26.272][0;32m [DBG] undefined: CP@26[0m
+[00:00:27.282][0;32m [DBG] undefined: CP@27[0m
+[00:00:28.292][0;32m [DBG] undefined: CP@28[0m
+[00:00:29.302][0;32m [DBG] undefined: CP@29[0m
+[00:00:30.312][0;32m [DBG] undefined: CP@30[0m
+[00:00:31.322][0;32m [DBG] undefined: CP@31[0m
+[00:00:32.332][0;32m [DBG] undefined: CP@32[0m
+[00:00:33.342][0;32m [DBG] undefined: CP@33[0m
+[00:00:34.352][0;32m [DBG] undefined: CP@34[0m
+[00:00:35.362][0;32m [DBG] undefined: CP@35[0m
+[00:00:36.372][0;32m [DBG] undefined: CP@36[0m
+[00:00:37.382][0;32m [DBG] undefined: CP@37[0m
+[00:00:38.392][0;32m [DBG] undefined: CP@38[0m
+[00:00:39.402][0;32m [DBG] undefined: CP@39[0m
+[00:00:40.412][0;32m [DBG] undefined: CP@40[0m
+[00:00:41.422][0;32m [DBG] undefined: CP@41[0m
+[00:00:42.432][0;32m [DBG] undefined: CP@42[0m
+[dmrdata] t=43349 TS0 CC15 dt=3 ok=1 info=bd00801520b3a720b3a76eb9 raw=524a078fb0fc234c1f7993303da4228e7c9b562a59d3d93f80
+[dmrdata] t=43408 TS0 CC15 dt=3 ok=1 info=bd00801420b3a720b3a7d6d8 raw=520a070db1e021541d481f703aa6318a729b6c2a05d3493ce0
+[dmrdata] t=43467 TS0 CC15 dt=3 ok=1 info=bd00801320b3a720b3a7cf9c raw=520b07c7b0f421641d791bf23fe03982789b642ac193493ed0
+[dmrdata] t=43527 TS0 CC15 dt=3 ok=1 info=bd00801220b3a720b3a777fd raw=524b0745b1e8237c1f4897b238e23b82769b5e2a9d93d93db0
+[dmrdata] t=43587 TS0 CC15 dt=3 ok=1 info=bd00801120b3a720b3a7af7f raw=522f07c5b0f023441b299f10346031867a9b522a1592713df0
+[dmrdata] t=43647 TS0 CC15 dt=3 ok=1 info=bd00801020b3a720b3a7171e raw=526f0747b1ec215c1918135033623282749b682a4992e13e90
+[dmrdata] t=43707 TS0 CC15 dt=3 ok=1 info=bd00800f20b3a720b3a7aa8c raw=420b07c9b0fc224c19491b123e242b826d9b080a49d269bcc0
+[dmrdata] t=43767 TS0 CC15 dt=3 ok=1 info=bd00800e20b3a720b3a712ed raw=424b074bb1e020541b78975239262886639b320a15d2f9bfa0
+[dmrdata] t=43828 TS0 CC15 dt=3 ok=1 info=bd00800d20b3a720b3a7ca6f raw=422f07cbb0f8206c1f199ff035a422866f9b3e0a9dd351bfe0
+[dmrdata] t=43887 TS0 CC15 dt=3 ok=1 info=bd00800c20b3a720b3a7720e raw=426f0749b1e422741d2813b032a62182619b040ac1d3c1bc80
+[dmrdata] t=43948 TS0 CC15 dt=3 ok=1 info=bd00800b20b3a720b3a76b4a raw=426e0783b0f022441d19173237e0388a6b9b0c0a0593c1beb0
+[dmrdata] t=44007 TS0 CC15 dt=3 ok=1 info=bd00800a20b3a720b3a7d32b raw=422e0701b1ec205c1f289b7230e23b8e659b360a599351bdd0
+[00:00:43.442][0;32m [DBG] undefined: CP@43[0m
+[dmrdata] t=44067 TS0 CC15 dt=3 ok=1 info=bd00800920b3a720b3a70ba9 raw=424a0781b0f420641b4993d03c60318e699b3a0ad192f9bd90
+[dmrdata] t=44127 TS0 CC15 dt=3 ok=1 info=bd00800820b3a720b3a7b3c8 raw=420a0703b1e8227c19781f903b62328a679b000a8d9269bef0
+[dmrdata] t=44188 TS0 CC15 dt=3 ok=1 info=bd00800720b3a720b3a73921 raw=420d0781b160225c1b39133237e43b0a4f8b2e0ac1d3713d90
+[dmrdata] t=44247 TS0 CC15 dt=3 ok=1 info=bd00800620b3a720b3a78140 raw=424d0703b07c204419089f7230e6380e418b140a9dd3e13ef0
+[dmrdata] t=44307 TS0 CC15 dt=6 ok=1 info=024a20b3a720b3a785009bd7 raw=733921f8271ab9baa1d1bd4a4c0753063e523a3840a8535d40
+[dmrdata] t=44367 TS0 CC15 dt=7 ok=1 info=4500002e000100004011fb2f raw=00aba1d9038812ec06b0ca0211001f4c2f1036212c548085b0
+[dmrdata] t=44427 TS0 CC15 dt=7 ok=1 info=0c20b3a70c20b3a70fa70fa7 raw=6bf821ea8444b8d52bab31237c8172beeb027408d14a1a55e0
+[dmrdata] t=44487 TS0 CC15 dt=7 ok=1 info=001a16c60010e0009b040d00 raw=00d401a05064803a2192d16ea5501e96c1156a08c0c0190eb0
+[dmrdata] t=44548 TS0 CC15 dt=7 ok=1 info=0a006d006700740070000000 raw=6084c70820265809109802c486cd05860235181235a4604090
+[dmrdata] t=44607 TS0 CC15 dt=7 ok=1 info=0000000000000000dd82d8b1 raw=004c00a2014001d00eb01a400d006300850126001004780ba0
+[00:00:44.452][0;32m [DBG] undefined: CP@44[0m
+[00:00:45.462][0;32m [DBG] undefined: CP@45[0m
+[00:00:46.472][0;32m [DBG] undefined: CP@46[0m
+[00:00:47.482][0;32m [DBG] undefined: CP@47[0m
+[00:00:48.492][0;32m [DBG] undefined: CP@48[0m
+[00:00:49.502][0;32m [DBG] undefined: CP@49[0m
+[00:00:50.512][0;32m [DBG] undefined: CP@50[0m
+[00:00:51.522][0;32m [DBG] undefined: CP@51[0m
+[00:00:52.532][0;32m [DBG] undefined: CP@52[0m
+[00:00:53.542][0;32m [DBG] undefined: CP@53[0m
+[00:00:54.552][0;32m [DBG] undefined: CP@54[0m
+[00:00:55.562][0;32m [DBG] undefined: CP@55[0m
+[00:00:56.572][0;32m [DBG] undefined: CP@56[0m
+[00:00:57.582][0;32m [DBG] undefined: CP@57[0m

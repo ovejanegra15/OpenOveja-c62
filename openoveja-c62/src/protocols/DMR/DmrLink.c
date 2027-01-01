@@ -192,7 +192,7 @@ static bool decodeInfo(const struct dmrBurst *b, uint8_t out[12])
     return dmrFec_bptc19696Decode(info, out);
 }
 
-#ifdef CONFIG_DMR_DATA_LOG
+#ifdef DMR_DATA_INFO
 /** The 196 information bits of a data burst, packed MSB first */
 static void packInfo(const struct dmrBurst *b, uint8_t out[25])
 {
@@ -368,7 +368,7 @@ static void dataBurst(struct dmrLink *l, const struct dmrBurst *b,
     memset(info, 0, sizeof(info));
     if (dt == DMR_DT_VOICE_LC_HEADER || dt == DMR_DT_TERMINATOR_LC
         || dt == DMR_DT_CSBK || dt == DMR_DT_PI_HEADER
-#ifdef CONFIG_DMR_DATA_LOG
+#ifdef DMR_DATA_INFO
         || dt == DMR_DT_DATA_HEADER || dt == DMR_DT_RATE_12_DATA
 #endif
         )
@@ -430,7 +430,7 @@ static void dataBurst(struct dmrLink *l, const struct dmrBurst *b,
     ev.u.data.slot = slot;
     ev.u.data.colourCode = cc;
     ev.u.data.dataType = dt;
-#ifdef CONFIG_DMR_DATA_LOG
+#ifdef DMR_DATA_INFO
     packInfo(b, ev.u.data.raw);
     memcpy(ev.u.data.info, info, sizeof(info));
     ev.u.data.infoOk = infoOk;

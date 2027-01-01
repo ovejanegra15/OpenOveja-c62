@@ -12,6 +12,11 @@
 #include "protocols/DMR/DmrAlias.h"
 #include "protocols/DMR/DmrDemod.h"
 
+/* The data bursts carry what they hold: for the short messages or the log */
+#if defined(CONFIG_DMR_DATA_LOG) || defined(CONFIG_DMR_SMS)
+#define DMR_DATA_INFO 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -117,7 +122,7 @@ struct dmrEvent {
             uint8_t csbko; /**< CSBK opcode, for DMR_DT_CSBK */
             uint8_t fid;   /**< Its feature set ID: 0 standard */
             bool crcOk;    /**< CSBK CRC passed */
-#ifdef CONFIG_DMR_DATA_LOG
+#ifdef DMR_DATA_INFO
             /* For capturing short messages (CONFIG_DMR_DATA_LOG): the burst's
              * 196 information bits packed, MSB first, and for a data header
              * or a rate 1/2 block what the BPTC(196,96) decodes to */

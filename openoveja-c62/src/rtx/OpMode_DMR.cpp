@@ -47,6 +47,10 @@
 #include "protocols/DMR/DmrCrypt.h"
 #include "protocols/DMR/DmrSpeech.h"
 #include "protocols/DMR/DmrStatus.h"
+#ifdef CONFIG_DMR_SMS
+#include <errno.h>
+#include "protocols/DMR/DmrSms.h"
+#endif
 #include "core/state.h"
 #include "core/replay.h"
 #ifdef CONFIG_CHLIST
@@ -96,6 +100,72 @@ static struct dmrLink receiver __attribute__((section(CONFIG_DMR_SECTION)));
 #else
 static struct dmrLink receiver;
 #endif
+#ifdef CONFIG_DMR_SMS
+/*
+ * Short messages: the receiver of the bursts of data, and the descriptor the
+ * inbox gave to receive one (addPacketRx()). Only plain loads and stores and
+ * a barrier are used in the handover between threads, as in OpMode_M17.
+ */
+#ifdef CONFIG_DMR_SECTION
+static struct dmrSms smsRx __attribute__((section(CONFIG_DMR_SECTION)));
+static struct dmrSmsMsg smsMsg __attribute__((section(CONFIG_DMR_SECTION)));
+#else
+static struct dmrSms smsRx;
+static struct dmrSmsMsg smsMsg;
+#endif
+static struct pktDesc *volatile smsRxDesc;
+static volatile bool smsActive;
+
+static inline void smsBarrier()
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
+/** A data burst: to the receiver of messages, and the message to the inbox */
+static void smsBurst(const struct dmrEvent *ev)
+{
+    if (ev->u.data.dataType == DMR_DT_IDLE)
+        return;
+
+    enum dmrSmsResult r = dmrSms_burst(&smsRx, ev->u.data.dataType,
+                                       ev->u.data.info, ev->u.data.infoOk,
+                                       &smsMsg);
+    if (r != DMR_SMS_MESSAGE || smsMsg.repeat)
+        return;
+
+    struct pktDesc *d = smsRxDesc;
+    if (d == NULL || d->buffer == NULL
+        || d->size < DMR_SMS_PKT_HEADER + 2)
+        return;                      /* the sender repeats it: try again then */
+
+    unsigned cap = (unsigned)d->size - DMR_SMS_PKT_HEADER - 1; /* a NUL */
+    unsigned len = smsMsg.textLen;
+    if (len > cap) {
+        len = cap;
+        while (len > 0 && ((uint8_t)smsMsg.text[len] & 0xC0) == 0x80)
+            len--;                   /* do not cut a letter in two */
+    }
+
+    struct dmrSmsPkt *pk = (struct dmrSmsPkt *)d->buffer;
+    pk->src = smsMsg.src;
+    pk->dst = smsMsg.dst;
+    pk->group = smsMsg.group ? 1 : 0;
+    pk->flags = smsMsg.flags;
+    pk->msgId = smsMsg.msgId;
+    pk->textLen = (uint16_t)len;
+    memcpy(pk->text, smsMsg.text, len);
+    pk->text[len] = '\0';
+
+    if (smsRxDesc == d) {
+        smsRxDesc = NULL;
+        smsBarrier();
+        d->res = (int)(DMR_SMS_PKT_HEADER + len);
+        d->status = PKT_STATUS_DONE;
+        dmrSms_delivered(&smsRx, &smsMsg);
+    }
+}
+#endif
+
 #ifdef CONFIG_DMR_TX
 /*
  * Transmission (C62_DMR_TX): on PTT or VOX, a group call as a mobile in
@@ -482,6 +552,9 @@ static void onEvent(void *user, const struct dmrEvent *ev)
             break;
 
         case DMR_EV_DATA:
+#ifdef CONFIG_DMR_SMS
+            smsBurst(ev);
+#endif
 #ifdef CONFIG_DMR_DATA_LOG
             if (ev->u.data.dataType != DMR_DT_IDLE) {
                 char line[160];
@@ -557,6 +630,12 @@ void OpMode_DMR::enable()
     }
     freq = 0;
     reset();
+#ifdef CONFIG_DMR_SMS
+    dmrSms_init(&smsRx);
+    smsRxDesc = NULL;
+    smsBarrier();
+    smsActive = true;
+#endif
     startRx = true;
     dmrSpeech_setMode(OPMODE_DMR);
     dmrSpeech_start();
@@ -572,10 +651,53 @@ void OpMode_DMR::enable()
 #endif
 }
 
+#ifdef CONFIG_DMR_SMS
+int OpMode_DMR::addPacketRx(struct pktDesc *desc)
+{
+    if (desc == NULL || desc->buffer == NULL
+        || desc->size <= DMR_SMS_PKT_HEADER + 1)
+        return -EINVAL;
+
+    if (!smsActive)
+        return -ENODEV;
+
+    struct pktDesc *prev = smsRxDesc;
+
+    desc->status = PKT_STATUS_SUBMITTED;
+    smsBarrier();
+    smsRxDesc = desc;
+    smsBarrier();
+
+    // Only one descriptor is kept: hand back one that was still pending
+    if (prev != NULL && prev != desc)
+        prev->status = PKT_STATUS_ERROR;
+
+    // The mode may have been disabled meanwhile: take it back
+    if (!smsActive && smsRxDesc == desc) {
+        smsRxDesc = NULL;
+        smsBarrier();
+        desc->status = PKT_STATUS_IDLE;
+        return -ENODEV;
+    }
+
+    return 0;
+}
+#endif
+
 void OpMode_DMR::disable()
 {
     startRx = false;
     startTx = false;
+#ifdef CONFIG_DMR_SMS
+    // Hand back the descriptor of the inbox, as the mode is left
+    smsActive = false;
+    smsBarrier();
+    struct pktDesc *pendingRx = smsRxDesc;
+    smsRxDesc = NULL;
+    smsBarrier();
+    if (pendingRx != NULL)
+        pendingRx->status = PKT_STATUS_ERROR;
+#endif
 #ifdef __ZEPHYR__
     if (rxPrioRaised) {
         k_thread_priority_set(k_current_get(), rxPrio);

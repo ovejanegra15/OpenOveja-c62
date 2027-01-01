@@ -57,6 +57,10 @@ public:
         return false;
     }
 
+#ifdef CONFIG_DMR_SMS
+    virtual int addPacketRx(struct pktDesc *desc) override;
+#endif
+
 private:
     void reset();
     void startSampling();

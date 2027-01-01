@@ -117,6 +117,10 @@ set(C62_DMR_TX_UHF_MAX 470000000 CACHE STRING "DMR transmit: UHF to, Hz")
 # C62_DMR_DATA_LOG: print on the console, in hex, what is in the data bursts
 #   heard (a short message's header and blocks), to work out its format.
 option(C62_DMR_DATA_LOG "Print DMR data bursts on the console" ON)
+# C62_DMR_SMS: DMR short messages received (the text messages of the RT3S:
+#   unconfirmed IP data to UDP port 4007, ETSI TS 102 361-1) in the message
+#   inbox, Menu > Messages, in D mode. Receive only for now.
+option(C62_DMR_SMS "DMR short messages (receive)" ON)
 option(C62_P25_TX "P25 transmit (conventional group call)" ON)
 set(C62_P25_TX_SRC 2143143 CACHE STRING "P25 transmit: this radio's ID")
 set(C62_P25_TX_TG 1 CACHE STRING "P25 transmit: talkgroup called (1-65535)")
@@ -220,6 +224,12 @@ if(C62_DMR)
   target_compile_definitions(app PRIVATE CONFIG_DMR_RX)
   if(C62_DMR_DATA_LOG)
     target_compile_definitions(app PRIVATE CONFIG_DMR_DATA_LOG)
+  endif()
+  if(C62_DMR_SMS)
+    target_sources(app PRIVATE
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrSms.c
+      ${OPENRTX_ROOT}/openoveja-c62/src/protocols/DMR/DmrMessageSource.c)
+    target_compile_definitions(app PRIVATE CONFIG_DMR_SMS)
   endif()
 endif()
 if(C62_DMR AND C62_DMR_TX)
@@ -355,7 +365,7 @@ endif()
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${C62_DMR}, "
                "NXDN ${C62_NXDN}, P25 ${C62_P25} (speech ${C62_DMR_VOICE}), "
-               "DMR TX ${C62_DMR_TX}, P25 TX ${C62_P25_TX}, "
+               "DMR TX ${C62_DMR_TX}, P25 TX ${C62_P25_TX}, DMR SMS ${C62_DMR_SMS}, "
                "REG_43 sweep ${C62_REG43_SWEEP}, "
                "baseband dump ${C62_BASEBAND_DUMP} "
                "(${C62_BASEBAND_DUMP_BAUD} baud, format "
