@@ -73,7 +73,7 @@ def draw():
 
     cloud(32, 22, 1.0)
     cloud(92, 38, 0.8)
-    cloud(150, 58, 0.55)
+    cloud(146, 44, 0.55)
 
     # ---- distant hills --------------------------------------------------------
     d.polygon([(0, s(horizon + 6)), (0, s(66))] +
@@ -121,14 +121,14 @@ def draw():
     for _ in range(16):
         x = rnd.uniform(4, W - 4)
         y = rnd.uniform(horizon + 10, 104)
-        if 40 < x < 125 and 58 < y < 108:
+        if 4 < x < 160 and 56 < y < 108 and (x < 112 or y > 58):
             continue                       # keep the sheep's area clean
         c = rnd.choice(((255, 236, 90), (255, 255, 255), (255, 150, 190)))
         ellipse(x, y, 1.1, 1.1, c)
         ellipse(x, y, 0.45, 0.45, (230, 120, 20))
 
-    # ---- the sheep (facing right) --------------------------------------------------
-    cx, base = 74, 103                      # centre x and ground level
+    # ---- the sheep: body seen from the side, head turned to us, shouting -----------
+    cx, base = 42, 103                      # centre x and ground level
     up = 8                                  # body raised so the legs show
 
     # shadow on the grass
@@ -163,25 +163,50 @@ def draw():
     ellipse(cx - 35, 78 - up, 4.6, 4.6, wool)
     ellipse(cx - 35, 79.6 - up, 4.3, 3.6, shade + (130,))
 
-    # head: dark face, big eye, light muzzle, ears and a tuft on the forehead
-    hx, hy = cx + 41, 78 - up
+    # head, seen from the front: two eyes, ears out to the sides, open mouth
+    k = 1.22                                # head scale
+    hx, hy = cx + 41, 76 - up
     ear = (34, 33, 38)
-    # ears, behind the head
-    ellipse(hx - 9, hy - 7, 8, 3.4, ear)
-    ellipse(hx - 10, hy + 1, 8, 3.2, ear)
-    ellipse(hx - 9, hy - 7, 5.2, 1.5, (120, 96, 100))                # inner ear
-    # neck joins the wool, then the head itself
-    ellipse(hx - 4, hy + 5, 11, 12, (46, 44, 52))
-    ellipse(hx + 3, hy + 4, 11.5, 14, (56, 54, 62))                  # face
-    ellipse(hx + 10, hy + 10, 7.4, 6.2, (214, 178, 176))             # muzzle
-    ellipse(hx + 14.5, hy + 9, 1.3, 1.0, (90, 52, 58))               # nostril
-    d.arc([s(hx + 7), s(hy + 11), s(hx + 16), s(hy + 17)], 20, 160,
-          fill=(90, 52, 58), width=s(0.8))                           # mouth
-    ellipse(hx + 6, hy - 1, 3.4, 3.4, (255, 255, 255))               # eye
-    ellipse(hx + 6.8, hy - 0.8, 1.9, 2.1, (10, 10, 12))
-    ellipse(hx + 7.4, hy - 1.7, 0.7, 0.7, (255, 255, 255))
-    for bx, by, br in ((-1, -11, 6.2), (7, -12, 5.0), (-9, -8, 5.0)):
-        ellipse(hx + bx, hy + by, br, br, wool)                      # forehead tuft
+    for sg in (-1, 1):                                               # ears
+        ellipse(hx + sg * 13.2 * k, hy + 1.2 * k, 7.4 * k, 3.4 * k, ear)
+        ellipse(hx + sg * 12.8 * k, hy + 1.0 * k, 4.4 * k, 1.6 * k, (150, 112, 118))
+    ellipse(hx - 2, hy + 12 * k, 11 * k, 7 * k, (46, 44, 52))        # neck
+    ellipse(hx, hy + 3 * k, 12.2 * k, 14.2 * k, (46, 44, 52))        # head
+    ellipse(hx, hy + 2 * k, 10.8 * k, 12.8 * k, (62, 60, 68))        # face light
+    ellipse(hx, hy + 10.5 * k, 7.2 * k, 5.6 * k, (150, 126, 128))    # muzzle
+    ellipse(hx - 2.6 * k, hy + 7.0 * k, 0.9 * k, 0.7 * k, (60, 38, 42))   # nostrils
+    ellipse(hx + 2.6 * k, hy + 7.0 * k, 0.9 * k, 0.7 * k, (60, 38, 42))
+    ellipse(hx, hy + 12.2 * k, 5.6 * k, 5.2 * k, (86, 16, 30))       # wide open mouth
+    ellipse(hx, hy + 14.8 * k, 4.0 * k, 2.5 * k, (236, 110, 132))    # tongue
+    for sg in (-1, 1):                                               # two eyes
+        ex = hx + sg * 5.6 * k
+        ellipse(ex, hy - 1.6 * k, 3.5 * k, 3.8 * k, (255, 255, 255))
+        ellipse(ex + sg * 0.3, hy - 1.2 * k, 1.8 * k, 2.1 * k, (10, 10, 12))
+        ellipse(ex + sg * 0.3 + 0.7, hy - 2.2 * k, 0.65 * k, 0.65 * k, (255, 255, 255))
+        d.line([(s(ex - 3.4 * k), s(hy - 6.0 * k)), (s(ex + 3.4 * k), s(hy - 7.4 * k))]
+               if sg > 0 else
+               [(s(ex - 3.4 * k), s(hy - 7.4 * k)), (s(ex + 3.4 * k), s(hy - 6.0 * k))],
+               fill=(30, 29, 34), width=s(1.1))                      # raised eyebrow
+    for bx, by, br in ((-6, -12, 5.0), (0, -14, 5.8), (6, -12, 5.0),
+                       (-2, -9.5, 4.0), (3, -9.5, 4.0)):
+        ellipse(hx + bx * k, hy + by * k, br * k, br * k, wool)      # forehead tuft
+
+    # ---- speech bubble: "BEEE!!!" --------------------------------------------------
+    bx0, by0, bx1, by1 = 114, 62, 158, 88
+    tail = [(bx0 + 1, 73), (bx0 + 1, 81), (hx + 7.5 * k, hy + 12.5 * k)]
+    ink, paper = (44, 44, 52), (255, 255, 255)
+    for grow, col in ((1.3, ink), (0, paper)):
+        d.rounded_rectangle([s(bx0 - grow), s(by0 - grow), s(bx1 + grow), s(by1 + grow)],
+                            radius=s(7 + grow), fill=col)
+        d.polygon([(s(x), s(y)) for x, y in tail], fill=col,
+                  outline=col, width=s(grow * 1.4) if grow else 0)
+    d.line([(s(bx0 + 0.4), s(74.2)), (s(bx0 + 0.4), s(79.8))], fill=paper, width=s(2.6))
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", s(10.0))
+    except OSError:
+        font = ImageFont.load_default()
+    d.text((s((bx0 + bx1) / 2), s((by0 + by1) / 2 + 0.4)), "BEEE!!!", font=font,
+           fill=(196, 28, 40), anchor="mm")
 
     return img.resize((W, H), Image.LANCZOS)
 
